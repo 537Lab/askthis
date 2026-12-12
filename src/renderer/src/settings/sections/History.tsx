@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { HistoryEntry, HistoryTurn } from '@shared/types'
 import { useT, Section, Button, ConfirmButton } from '../../shared/ui'
 import { SearchIcon, CopyIcon, CheckIcon, DownloadIcon } from '../../shared/icons'
 import { Markdown } from '../../shared/markdown'
-import { formatHistoryAsMarkdown } from '../../shared/history-export'
+import { formatHistoryAsMarkdown, getHistoryExportEntries } from '../../shared/history-export'
 import { useSettingsStore } from '../store'
 
 export function HistorySection(): React.JSX.Element {
@@ -15,13 +15,45 @@ export function HistorySection(): React.JSX.Element {
   const [selectedId, setSelectedId] = useState<string>('')
   const [copiedId, setCopiedId] = useState<string>('')
   const [exported, setExported] = useState(false)
+  const [selectionMode, setSelectionMode] = useState(false)
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set())
+  const copyTimer = useRef<number | undefined>(undefined)
+  const exportTimer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
-    void window.api.history.list().then((list) => {
-      setEntries(list)
-      if (list.length > 0) setSelectedId((prev) => prev || list[0].id)
-    })
+    let active = true
+    let request = 0
+    const refresh = (): void => {
+      const current = ++request
+      void window.api.history.list()
+        .then((list) => {
+          if (!active || current !== request) return
+          setEntries(list)
+          setSelectedId((prev) =>
+            list.some((entry) => entry.id === prev) ? prev : list[0]?.id ?? ''
+          )
+        })
+        .catch((err) => {
+          if (active && current === request) console.warn('[history] list failed:', err)
+        })
+    }
+    const unsubscribe = window.api.history.onChanged(refresh)
+    refresh()
+    return () => {
+      active = false
+      unsubscribe()
+      window.clearTimeout(copyTimer.current)
+      window.clearTimeout(exportTimer.current)
+    }
   }, [])
+
+  useEffect(() => {
+    const validIds = new Set(entries.map((entry) => entry.id))
+    setCheckedIds((prev) => {
+      const next = new Set([...prev].filter((id) => validIds.has(id)))
+      return next.size === prev.size ? prev : next
+    })
+  }, [entries])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -38,43 +70,42 @@ export function HistorySection(): React.JSX.Element {
   }, [entries, query])
 
   const selected = filtered.find((e) => e.id === selectedId) ?? filtered[0]
+  const exportEntries = getHistoryExportEntries(filtered, selectionMode, checkedIds)
+  const allChecked = filtered.length > 0 && exportEntries.length === filtered.length
 
   const turnsOf = (entry: HistoryEntry): HistoryTurn[] => {
     if (entry.turns && entry.turns.length > 0) return entry.turns
     return [{ q: entry.question, a: entry.answer }]
   }
 
-  const copyText = (id: string, text: string): void => {
-    void navigator.clipboard?.writeText(text).catch(() => {})
+  const copyText = async (id: string, text: string): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch (err) {
+      console.warn('[history] copy failed:', err)
+      setCopiedId('')
+      return
+    }
     setCopiedId(id)
-    window.setTimeout(() => {
+    window.clearTimeout(copyTimer.current)
+    copyTimer.current = window.setTimeout(() => {
       setCopiedId((cur) => (cur === id ? '' : cur))
     }, 1600)
   }
 
-  const deleteOne = async (id: string): Promise<void> => {
-    await window.api.history.delete(id)
-    setEntries((prev) => prev.filter((e) => e.id !== id))
-  }
-
-  const clearAll = async (): Promise<void> => {
-    await window.api.history.clear()
-    setEntries([])
-    setSelectedId('')
-  }
-
   const exportMarkdown = (): void => {
-    if (!filtered.length) return
-    const md = formatHistoryAsMarkdown(filtered)
+    if (!exportEntries.length) return
+    const md = formatHistoryAsMarkdown(exportEntries)
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `askthis-history-${new Date().toISOString().slice(0, 10)}.md`
+    a.download = `askthis-history-${new Date().toLocaleDateString('sv-SE')}.md`
     a.click()
     URL.revokeObjectURL(url)
     setExported(true)
-    window.setTimeout(() => setExported(false), 1600)
+    window.clearTimeout(exportTimer.current)
+    exportTimer.current = window.setTimeout(() => setExported(false), 1600)
   }
 
   return (
@@ -98,24 +129,56 @@ export function HistorySection(): React.JSX.Element {
               className="history-search__input"
               value={query}
               placeholder={t('history.search')}
-              onChange={(e) => setQuery(e.target.value)}
+              aria-label={t('history.search')}
+              onChange={(e) => {
+                setQuery(e.target.value)
+                setCheckedIds(new Set())
+              }}
             />
           </div>
           {query.trim() ? (
             <span className="at-hint">{filtered.length}/{entries.length}</span>
           ) : null}
-          <Button size="sm" disabled={filtered.length === 0} onClick={exportMarkdown}>
-            <DownloadIcon size={12} />
-            <span>{exported ? t('history.exported') : t('history.exportMarkdown')}</span>
+          <Button
+            size="sm"
+            disabled={!selectionMode && filtered.length === 0}
+            onClick={() => {
+              setSelectionMode((prev) => !prev)
+              setCheckedIds(new Set())
+              setExported(false)
+            }}
+          >
+            {selectionMode ? t('common.cancel') : t('history.select')}
           </Button>
-          <ConfirmButton
-            label={t('general.history.clear')}
-            confirmLabel={t('common.confirmDelete')}
-            cancelLabel={t('common.cancel')}
-            disabled={entries.length === 0}
-            onConfirm={clearAll}
-          />
+          <Button size="sm" disabled={exportEntries.length === 0} onClick={exportMarkdown}>
+            <DownloadIcon size={12} />
+            <span>{exported ? t('history.exported') : t(selectionMode ? 'history.exportSelected' : 'history.exportMarkdown')}</span>
+          </Button>
+          {!selectionMode ? (
+            <ConfirmButton
+              label={t('general.history.clear')}
+              confirmLabel={t('common.confirmDelete')}
+              cancelLabel={t('common.cancel')}
+              disabled={entries.length === 0}
+              onConfirm={() => window.api.history.clear()}
+            />
+          ) : null}
         </div>
+
+        {selectionMode ? (
+          <div className="history-selection" role="group" aria-label={t('history.select')}>
+            <Button
+              size="sm"
+              disabled={filtered.length === 0}
+              onClick={() => setCheckedIds(allChecked ? new Set() : new Set(filtered.map((item) => item.id)))}
+            >
+              {t(allChecked ? 'history.clearSelection' : 'history.selectAllFiltered')}
+            </Button>
+            <span className="at-hint" role="status">
+              {t('history.selectedCount')}: {exportEntries.length}
+            </span>
+          </div>
+        ) : null}
 
         {entries.length === 0 ? (
           <div className="history-empty">{t('history.empty')}</div>
@@ -127,19 +190,38 @@ export function HistorySection(): React.JSX.Element {
               {filtered.map((item) => {
                 const count = item.turns?.length ?? 1
                 return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`history-item${item.id === selected?.id ? ' history-item--active' : ''}`}
-                    onClick={() => setSelectedId(item.id)}
-                  >
-                    <div className="history-item__q">{item.question}</div>
-                    <div className="history-item__meta">
-                      <span>{formatTime(item.ts)}</span>
-                      {count > 1 ? <span>· {count}</span> : null}
-                      {item.model ? <span className="history-item__model">{item.model}</span> : null}
-                    </div>
-                  </button>
+                  <div key={item.id} className="history-row">
+                    {selectionMode ? (
+                      <input
+                        type="checkbox"
+                        className="history-row__checkbox"
+                        aria-label={`${t('history.selectEntry')}: ${item.question}`}
+                        checked={checkedIds.has(item.id)}
+                        onChange={(e) => {
+                          const checked = e.target.checked
+                          setCheckedIds((prev) => {
+                            const next = new Set(prev)
+                            if (checked) next.add(item.id)
+                            else next.delete(item.id)
+                            return next
+                          })
+                        }}
+                      />
+                    ) : null}
+                    <button
+                      type="button"
+                      className={`history-item${item.id === selected?.id ? ' history-item--active' : ''}`}
+                      aria-current={item.id === selected?.id ? 'true' : undefined}
+                      onClick={() => setSelectedId(item.id)}
+                    >
+                      <div className="history-item__q">{item.question}</div>
+                      <div className="history-item__meta">
+                        <span>{formatTime(item.ts)}</span>
+                        {count > 1 ? <span>· {count}</span> : null}
+                        {item.model ? <span className="history-item__model">{item.model}</span> : null}
+                      </div>
+                    </button>
+                  </div>
                 )
               })}
             </div>
@@ -164,9 +246,6 @@ export function HistorySection(): React.JSX.Element {
                         text={turn.a}
                         copyLabel={t('popup.copyCode')}
                         copiedLabel={t('popup.codeCopied')}
-                        onCopyCode={(code) => {
-                          void navigator.clipboard?.writeText(code).catch(() => {})
-                        }}
                       />
                     </div>
                   ))}
@@ -186,7 +265,7 @@ export function HistorySection(): React.JSX.Element {
                       const fullText = turnsOf(selected)
                         .map((item) => item.a)
                         .join('\n\n---\n\n')
-                      copyText(selected.id, fullText)
+                      void copyText(selected.id, fullText)
                     }}
                   >
                     {copiedId === selected.id ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
@@ -197,7 +276,7 @@ export function HistorySection(): React.JSX.Element {
                     label={t('history.delete')}
                     confirmLabel={t('common.confirmDelete')}
                     cancelLabel={t('common.cancel')}
-                    onConfirm={() => deleteOne(selected.id)}
+                    onConfirm={() => window.api.history.delete(selected.id)}
                   />
                 </div>
               </div>

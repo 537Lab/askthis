@@ -1,5 +1,15 @@
 import type { HistoryEntry } from '@shared/types'
 
+export function getHistoryExportEntries(
+  visibleEntries: HistoryEntry[],
+  selectionMode: boolean,
+  checkedIds: ReadonlySet<string>
+): HistoryEntry[] {
+  return selectionMode
+    ? visibleEntries.filter((entry) => checkedIds.has(entry.id))
+    : visibleEntries
+}
+
 /**
  * 将历史记录列表格式化为可读、可导入笔记软件的 Markdown 文档
  */
@@ -12,7 +22,7 @@ export function formatHistoryAsMarkdown(entries: HistoryEntry[]): string {
   ]
 
   for (const entry of entries) {
-    const dt = new Date(entry.ts).toISOString().replace('T', ' ').slice(0, 16)
+    const dt = new Date(entry.ts).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })
     const meta = [dt, entry.model, entry.promptName].filter(Boolean).join(' · ')
     const title = entry.question.replace(/\s+/g, ' ').trim().slice(0, 80) || 'Untitled'
     lines.push(`## ${title}`, '')

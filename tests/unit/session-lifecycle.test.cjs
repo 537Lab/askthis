@@ -1,0 +1,512 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const os = require('node:os')
+const { loadSource } = require('./load-source.cjs')
+
+class FakeAIError extends Error {
+  constructor(code, retryable = false) {
+    super(code)
+    this.code = code
+    this.retryable = retryable
+  }
+}
+
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+function plain(value) {
+  return JSON.parse(JSON.stringify(value))
+}
+
+function harness(stream, {
+  sleep = async () => {},
+  entry,
+  history,
+  historyEnabled = true,
+  capture = { text: 'Q1', source: 'selection' }
+} = {}) {
+  const config = {
+    providers: [{ id: 'local', baseUrl: 'http://127.0.0.1:8080/v1' }],
+    activeProviderId: 'local',
+    activeModelId: 'model',
+    prompts: [
+      { id: 'p1', name: 'Prompt 1', system: 'SYS1', template: 'T1:{{text}}' },
+      { id: 'p2', name: 'Prompt 2', system: 'SYS2', template: 'T2:{{text}}' }
+    ],
+    activePromptId: 'p1',
+    reasoningLevel: 'off',
+    temperature: null,
+    maxTokens: 256,
+    requestTimeoutSec: 10,
+    historyEnabled,
+    historyLimit: 20
+  }
+  const requests = [], events = [], writes = []
+  const { QuerySession } = loadSource('src/main/services/session.ts', {
+    '../ai/client': {
+      AIError: FakeAIError,
+      streamChat: (opts) => {
+        requests.push({ ...opts, messages: plain(opts.messages) })
+        return stream(opts, requests.length)
+      }
+    },
+    '../utils/fs': { sleep }
+  }, {
+    console: { ...console, error() {} }
+  })
+  const deps = {
+    store: { get: () => config, getApiKey: () => undefined },
+    history: { upsertBySession: (record, limit) => {
+      writes.push(plain(record))
+      history?.upsertBySession(record, limit)
+    } },
+    emit: (event) => events.push(plain(event))
+  }
+  const session = entry
+    ? QuerySession.fromHistory(deps, entry)
+    : new QuerySession(deps, capture)
+  return { session, config, requests, events, writes }
+}
+
+const firstExchange = [
+  { role: 'user', content: 'T1:Q1' },
+  { role: 'assistant', content: 'A1' }
+]
+
+function chat(request) {
+  return request.messages.filter((message) => message.role !== 'system')
+}
+
+test('retrying a failed follow-up retains its question, preceding answer and history slot', async (t) => {
+  for (const failure of ['stream', 'provider', 'model', 'key']) {
+    await t.test(failure, async () => {
+      let failFollowUp = true
+      const h = harness(async (opts, call) => {
+        if (call > 1 && failFollowUp) throw new FakeAIError('NETWORK_ERROR')
+        opts.onDelta('text', call === 1 ? 'A1' : 'A2')
+        return {}
+      })
+      await h.session.start()
+      if (failure === 'provider') h.config.activeProviderId = 'missing'
+      if (failure === 'model') h.config.activeModelId = ''
+      if (failure === 'key') h.config.providers[0].baseUrl = 'https://example.invalid/v1'
+      await h.session.submit('Q2')
+      assert.equal(h.events.at(-1).type, 'error')
+      h.config.activeProviderId = 'local'
+      h.config.activeModelId = 'model'
+      h.config.providers[0].baseUrl = 'http://127.0.0.1:8080/v1'
+      failFollowUp = false
+      await h.session.regenerate()
+      assert.deepEqual(chat(h.requests.at(-1)), [...firstExchange, { role: 'user', content: 'Q2' }])
+      assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'A1' }, { q: 'Q2', a: 'A2' }])
+    })
+  }
+})
+
+test('requery after a failed follow-up uses the latest question with the new system prompt', async () => {
+  const h = harness(async (opts, call) => {
+    if (call === 2) throw new FakeAIError('NETWORK_ERROR')
+    opts.onDelta('text', call === 1 ? 'A1' : 'A2')
+    return {}
+  })
+  await h.session.start()
+  await h.session.submit('Q2')
+  h.config.activePromptId = 'p2'
+  await h.session.requeryWithCurrentConfig()
+  assert.deepEqual(h.requests.at(-1).messages, [
+    { role: 'system', content: 'SYS2' }, ...firstExchange, { role: 'user', content: 'Q2' }
+  ])
+  assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'A1' }, { q: 'Q2', a: 'A2' }])
+})
+
+test('failed regenerations preserve context for a new follow-up and retry the same history slot', async (t) => {
+  for (const action of ['follow-up', 'retry']) {
+    await t.test(action, async () => {
+      const h = harness(async (opts, call) => {
+        if (call === 2 || call === 3) throw new FakeAIError('NETWORK_ERROR')
+        opts.onDelta('text', call === 1 ? 'A1' : 'new answer')
+        return {}
+      })
+      await h.session.start()
+      await h.session.regenerate()
+      await h.session.regenerate()
+      if (action === 'follow-up') {
+        await h.session.submit('Q2')
+        assert.deepEqual(chat(h.requests.at(-1)), [...firstExchange, { role: 'user', content: 'Q2' }])
+        assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'A1' }, { q: 'Q2', a: 'new answer' }])
+      } else {
+        await h.session.regenerate()
+        assert.deepEqual(chat(h.requests.at(-1)), [{ role: 'user', content: 'T1:Q1' }])
+        assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'new answer' }])
+      }
+    })
+  }
+})
+
+test('cancelling during automatic retry delay ends the request and retains the follow-up for retry', async () => {
+  const wait = deferred(), sleeping = deferred()
+  const h = harness(async (opts, call) => {
+    if (call === 2) throw new FakeAIError('UPSTREAM_UNAVAILABLE', true)
+    opts.onDelta('text', call === 1 ? 'A1' : 'A2')
+    return {}
+  }, { sleep: () => { sleeping.resolve(); return wait.promise } })
+  await h.session.start()
+  const pending = h.session.submit('Q2')
+  await sleeping.promise
+  h.session.stop()
+  wait.resolve()
+  await pending
+  assert.equal(h.requests.length, 2, 'cancel must prevent the automatic second attempt')
+  assert.equal(h.events.at(-1).type, 'aborted')
+  assert.equal(h.events.filter((event) => event.requestId === 'r2' && ['done', 'error', 'aborted'].includes(event.type)).length, 1)
+  await h.session.regenerate()
+  assert.deepEqual(chat(h.requests.at(-1)), [...firstExchange, { role: 'user', content: 'Q2' }])
+  assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'A1' }, { q: 'Q2', a: 'A2' }])
+})
+
+test('cancel suppresses buffered deltas and completion even when a stream resolves normally', async () => {
+  const finish = deferred()
+  let active
+  const h = harness(async (opts, call) => {
+    if (call === 2) { active = opts; return finish.promise }
+    opts.onDelta('text', call === 1 ? 'A1' : 'A2')
+    return {}
+  })
+  await h.session.start()
+  const pending = h.session.submit('Q2')
+  h.session.stop()
+  active.onDelta('text', 'late answer')
+  finish.resolve({})
+  await pending
+  assert.deepEqual(h.events.filter((event) => event.requestId === 'r2').map((event) => event.type), ['start', 'aborted'])
+  assert.equal(h.writes.length, 1)
+  await h.session.regenerate()
+  assert.deepEqual(chat(h.requests.at(-1)), [...firstExchange, { role: 'user', content: 'Q2' }])
+})
+
+test('requery after cancelling a streamed follow-up keeps the prior completed turn', async () => {
+  const finish = deferred()
+  const h = harness(async (opts, call) => {
+    if (call === 2) {
+      opts.onDelta('text', 'partial')
+      return finish.promise
+    }
+    opts.onDelta('text', call === 1 ? 'A1' : 'A2')
+    return {}
+  })
+  await h.session.start()
+  const pending = h.session.submit('Q2')
+  h.session.stop()
+  const aborted = new Error('aborted')
+  aborted.name = 'AbortError'
+  finish.reject(aborted)
+  await pending
+  h.config.activePromptId = 'p2'
+  await h.session.requeryWithCurrentConfig()
+  assert.deepEqual(h.requests.at(-1).messages, [
+    { role: 'system', content: 'SYS2' }, ...firstExchange, { role: 'user', content: 'Q2' }
+  ])
+  assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'A1' }, { q: 'Q2', a: 'A2' }])
+})
+
+test('a superseding request aborts the old stream even if new configuration is invalid', async () => {
+  const finish = deferred()
+  let active
+  const h = harness(async (opts) => { active = opts; return finish.promise })
+  const pending = h.session.start()
+  h.config.activeModelId = ''
+  await h.session.requeryWithCurrentConfig()
+  assert.equal(active.signal.aborted, true)
+  active.onDelta('text', 'stale')
+  finish.resolve({})
+  await pending
+  assert.deepEqual(h.events.map((event) => event.type), ['start', 'error'])
+  assert.equal(h.writes.length, 0)
+})
+
+test('superseded responses cannot change the current context, output or history', async (t) => {
+  for (const settlement of ['resolve', 'reject']) {
+    await t.test(settlement, async () => {
+      const finish = deferred()
+      let active
+      const h = harness(async (opts, call) => {
+        if (call === 2) { active = opts; return finish.promise }
+        opts.onDelta('text', call === 1 ? 'A1' : call === 3 ? 'A2' : 'A3')
+        return {}
+      })
+      await h.session.start()
+      const pending = h.session.submit('Q2')
+      h.config.activePromptId = 'p2'
+      await h.session.requeryWithCurrentConfig()
+      active.onDelta('text', 'stale')
+      if (settlement === 'resolve') finish.resolve({})
+      else finish.reject(new FakeAIError('NETWORK_ERROR'))
+      await pending
+      await h.session.submit('Q3')
+      assert.deepEqual(chat(h.requests.at(-1)), [
+        ...firstExchange, { role: 'user', content: 'Q2' }, { role: 'assistant', content: 'A2' }, { role: 'user', content: 'Q3' }
+      ])
+      assert.equal(h.events.some((event) => event.type === 'delta' && event.delta === 'stale'), false)
+      assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'A1' }, { q: 'Q2', a: 'A2' }, { q: 'Q3', a: 'A3' }])
+    })
+  }
+})
+
+test('regenerating a turn answered with history disabled preserves the preceding saved turn', async () => {
+  const h = harness(async (opts, call) => { opts.onDelta('text', 'A' + call); return {} })
+  await h.session.start()
+  h.config.historyEnabled = false
+  await h.session.submit('Q2')
+  assert.equal(h.writes.length, 1)
+  h.config.historyEnabled = true
+  await h.session.regenerate()
+  assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'A1' }, { q: 'Q2', a: 'A3' }])
+  assert.deepEqual(chat(h.requests.at(-1)), [...firstExchange, { role: 'user', content: 'Q2' }])
+})
+
+test('turns answered while history is disabled are not backfilled by a later follow-up', async () => {
+  const h = harness(async (opts, call) => { opts.onDelta('text', 'A' + call); return {} })
+  await h.session.start()
+  h.config.historyEnabled = false
+  await h.session.submit('Q2')
+  h.config.historyEnabled = true
+  await h.session.submit('Q3')
+  assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'A1' }, { q: 'Q3', a: 'A3' }])
+  assert.deepEqual(chat(h.requests.at(-1)), [
+    ...firstExchange, { role: 'user', content: 'Q2' }, { role: 'assistant', content: 'A2' }, { role: 'user', content: 'Q3' }
+  ])
+})
+
+test('a new question after a failed initial question does not become the initial prompt on requery', async () => {
+  const h = harness(async (opts, call) => {
+    if (call === 1 || call === 2) throw new FakeAIError('NETWORK_ERROR')
+    opts.onDelta('text', 'A2')
+    return {}
+  })
+  await h.session.start()
+  await h.session.submit('Q2')
+  h.config.activePromptId = 'p2'
+  await h.session.requeryWithCurrentConfig()
+  assert.deepEqual(h.requests.at(-1).messages, [{ role: 'system', content: 'SYS2' }, { role: 'user', content: 'Q2' }])
+  assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q2', a: 'A2' }])
+})
+
+test('regenerating an empty or reasoning-only follow-up does not overwrite the previous history turn', async (t) => {
+  for (const reasoning of ['', 'thinking']) {
+    await t.test(reasoning || 'empty', async () => {
+      const h = harness(async (opts, call) => {
+        if (call === 2) { if (reasoning) opts.onDelta('reasoning', reasoning) }
+        else opts.onDelta('text', call === 1 ? 'A1' : 'A2')
+        return {}
+      })
+      await h.session.start()
+      await h.session.submit('Q2')
+      await h.session.regenerate()
+      assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'A1' }, { q: 'Q2', a: 'A2' }])
+      assert.deepEqual(chat(h.requests.at(-1)), [...firstExchange, { role: 'user', content: 'Q2' }])
+    })
+  }
+})
+
+test('restored sessions can regenerate the last turn, fail, retry and continue without losing earlier turns', async () => {
+  const entry = {
+    id: 'history', sessionId: 'session', ts: 1, source: 'selection', question: 'Q1', answer: 'A2', model: 'model',
+    turns: [{ q: 'Q1', a: 'A1' }, { q: 'Q2', a: 'A2' }]
+  }
+  const h = harness(async (opts, call) => {
+    if (call === 1) throw new FakeAIError('NETWORK_ERROR')
+    opts.onDelta('text', call === 2 ? 'replacement' : 'A3')
+    return {}
+  }, { entry })
+  await h.session.regenerate()
+  await h.session.regenerate()
+  assert.deepEqual(chat(h.requests[1]), [
+    { role: 'user', content: 'Q1' }, { role: 'assistant', content: 'A1' }, { role: 'user', content: 'Q2' }
+  ])
+  assert.equal(h.writes.at(-1).sessionId, 'session')
+  assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'A1' }, { q: 'Q2', a: 'replacement' }])
+  await h.session.submit('Q3')
+  assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'A1' }, { q: 'Q2', a: 'replacement' }, { q: 'Q3', a: 'A3' }])
+})
+
+test('initial prompt requery and repeated regeneration replace the current turn without duplicating it', async () => {
+  const h = harness(async (opts, call) => {
+    opts.onDelta('text', 'A' + call)
+    return { incomplete: call === 1 }
+  })
+  await h.session.start()
+  assert.equal(h.events.find((event) => event.type === 'done').incomplete, true)
+  h.config.activePromptId = 'p2'
+  await h.session.requeryWithCurrentConfig()
+  await h.session.regenerate()
+  assert.deepEqual(h.requests.at(-1).messages, [{ role: 'system', content: 'SYS2' }, { role: 'user', content: 'T2:Q1' }])
+  assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'A3' }])
+})
+
+test('automatic retry happens once before output and never after a text or reasoning delta', async (t) => {
+  for (const channel of [null, 'text', 'reasoning']) {
+    await t.test(channel || 'no delta', async () => {
+      const h = harness(async (opts, call) => {
+        if (call === 1) {
+          if (channel) opts.onDelta(channel, 'partial')
+          throw new FakeAIError('UPSTREAM_UNAVAILABLE', true)
+        }
+        opts.onDelta('text', 'recovered')
+        return {}
+      })
+      await h.session.start()
+      assert.equal(h.requests.length, channel ? 1 : 2)
+      assert.equal(h.events.at(-1).type, channel ? 'error' : 'done')
+    })
+  }
+})
+
+test('disposing an active stream or retry delay suppresses later output and persistence', async (t) => {
+  for (const phase of ['stream', 'retry delay']) {
+    await t.test(phase, async () => {
+      const finish = deferred(), sleeping = deferred()
+      let active
+      const h = harness(async (opts) => {
+        active = opts
+        if (phase === 'retry delay') throw new FakeAIError('UPSTREAM_UNAVAILABLE', true)
+        return finish.promise
+      }, { sleep: () => { sleeping.resolve(); return finish.promise } })
+      const pending = h.session.start()
+      if (phase === 'retry delay') await sleeping.promise
+      h.session.dispose()
+      active.onDelta('text', 'late answer')
+      finish.resolve({})
+      await pending
+      await h.session.submit('Q2')
+      await h.session.regenerate()
+      await h.session.requeryWithCurrentConfig()
+      assert.equal(active.signal.aborted, true)
+      assert.equal(h.requests.length, 1)
+      assert.deepEqual(h.events.map((event) => event.type), ['start'])
+      assert.equal(h.writes.length, 0)
+    })
+  }
+})
+
+test('manual first questions keep template and display text through failures and prompt changes', async () => {
+  const h = harness(async (opts, call) => {
+    if (call === 1) throw new FakeAIError('NETWORK_ERROR')
+    opts.onDelta('text', 'A' + call)
+    return {}
+  }, { capture: { text: '', source: 'none' } })
+  await h.session.start()
+  assert.equal(h.requests.length, 0)
+  await h.session.submit('  typed question  ')
+  await h.session.regenerate()
+  assert.deepEqual(chat(h.requests.at(-1)), [{ role: 'user', content: 'T1:typed question' }])
+  h.config.activePromptId = 'p2'
+  await h.session.requeryWithCurrentConfig()
+  assert.deepEqual(h.requests.at(-1).messages, [
+    { role: 'system', content: 'SYS2' }, { role: 'user', content: 'T2:typed question' }
+  ])
+  assert.deepEqual(h.writes.at(-1).turns, [{ q: 'typed question', a: 'A3' }])
+  assert.equal(h.writes.at(-1).question, 'typed question')
+})
+
+test('restoring history whose first question was never saved requeries its actual last question', async () => {
+  const original = harness(async (opts, call) => {
+    if (call === 1) throw new FakeAIError('NETWORK_ERROR')
+    opts.onDelta('text', 'A2')
+    return {}
+  })
+  await original.session.start()
+  await original.session.submit('Q2')
+  const restored = harness(async (opts) => { opts.onDelta('text', 'replacement'); return {} }, {
+    entry: original.writes.at(-1)
+  })
+  restored.config.activePromptId = 'p2'
+  await restored.session.requeryWithCurrentConfig()
+  assert.deepEqual(restored.requests[0].messages, [
+    { role: 'system', content: 'SYS2' }, { role: 'user', content: 'Q2' }
+  ])
+  assert.deepEqual(restored.writes.at(-1).turns, [{ q: 'Q2', a: 'replacement' }])
+})
+
+test('empty stream chunks do not suppress the automatic transient-error retry', async (t) => {
+  for (const channel of ['text', 'reasoning']) {
+    await t.test(channel, async () => {
+      const h = harness(async (opts, call) => {
+        if (call === 1) {
+          opts.onDelta(channel, '')
+          throw new FakeAIError('UPSTREAM_UNAVAILABLE', true)
+        }
+        opts.onDelta('text', 'recovered')
+        return {}
+      })
+      await h.session.start()
+      assert.equal(h.requests.length, 2)
+      assert.equal(h.events.at(-1).type, 'done')
+    })
+  }
+})
+
+test('restored first turns retain the prompt template for follow-ups and regeneration', async (t) => {
+  for (const action of ['follow-up', 'regenerate']) {
+    await t.test(action, async () => {
+      const original = harness(async (opts) => { opts.onDelta('text', 'A1'); return {} })
+      await original.session.start()
+      const restored = harness(async (opts) => { opts.onDelta('text', 'new answer'); return {} }, {
+        entry: original.writes.at(-1)
+      })
+      if (action === 'follow-up') {
+        await restored.session.submit('Q2')
+        assert.deepEqual(chat(restored.requests[0]), [...firstExchange, { role: 'user', content: 'Q2' }])
+      } else {
+        await restored.session.regenerate()
+        assert.deepEqual(chat(restored.requests[0]), [{ role: 'user', content: 'T1:Q1' }])
+      }
+    })
+  }
+})
+
+test('persisted context retains the actual first-turn template across later prompt changes', async (t) => {
+  const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'askthis-context-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const { HistoryStore } = loadSource('src/main/services/history.ts')
+  const history = new HistoryStore(dir)
+  const original = harness(async (opts, call) => { opts.onDelta('text', 'A' + call); return {} }, { history })
+  await original.session.start()
+  original.config.activePromptId = 'p2'
+  await original.session.submit('Q2')
+  const entry = new HistoryStore(dir).list()[0]
+  assert.equal(entry.promptId, 'p2')
+  assert.deepEqual(plain(entry.userContents), ['T1:Q1', 'Q2'])
+  const restored = harness(async (opts) => { opts.onDelta('text', 'A3'); return {} }, { entry, history })
+  restored.config.activePromptId = 'p2'
+  await restored.session.submit('Q3')
+  assert.deepEqual(restored.requests[0].messages, [
+    { role: 'system', content: 'SYS2' }, ...firstExchange,
+    { role: 'user', content: 'Q2' }, { role: 'assistant', content: 'A2' }, { role: 'user', content: 'Q3' }
+  ])
+  assert.equal(new HistoryStore(dir).list().length, 1)
+})
+
+test('enabling history after a private question does not save it as the title', async () => {
+  const h = harness(async opts => { opts.onDelta('text', 'answer'); return {} }, { historyEnabled: false })
+  await h.session.start()
+  h.config.historyEnabled = true
+  await h.session.submit('Q2')
+  assert.equal(h.writes[0].question, 'Q2')
+  assert.equal(JSON.stringify(h.writes[0]).includes('Q1'), false)
+})
+
+test('disabling history before completion suppresses the in-flight write', async () => {
+  const h = harness(async opts => {
+    h.config.historyEnabled = false
+    opts.onDelta('text', 'answer')
+    return {}
+  })
+  await h.session.start()
+  assert.equal(h.writes.length, 0)
+})

@@ -8,6 +8,20 @@ import type { CaptureResult } from './selection'
 
 const MAX_INPUT_CHARS = 10000
 
+interface SessionHistoryTurn extends HistoryTurn {
+  /** The user message actually sent, including the first-turn template. */
+  userContent: string
+}
+
+interface SessionQuestion {
+  content: string
+  display: string
+  initial: boolean
+  /** Offsets before this turn; retries must not infer them from array tails. */
+  messageIndex: number
+  historyIndex: number
+}
+
 export interface SessionDeps {
   store: ConfigStore
   history: HistoryStore
@@ -35,13 +49,12 @@ export class QuerySession {
   private started = false
   /** Initial text of the whole session (for history). */
   private initialText = ''
+  private startsWithFollowUp = false
   private rawTextLength: number
-  /** Last question that failed or was aborted — used by regenerate(). */
-  private pendingQuestion: string | null = null
+  /** The latest question and the completed context preceding it. */
+  private currentQuestion: SessionQuestion | null = null
   /** 已完成轮次的原始提问与回答，用于按会话聚合持久化历史 */
-  private historyTurns: HistoryTurn[] = []
-  private currentDisplayQuestion = ''
-  private isRegenerating = false
+  private historyTurns: SessionHistoryTurn[] = []
 
   constructor(
     private deps: SessionDeps,
@@ -71,13 +84,28 @@ export class QuerySession {
       entry.sessionId || entry.id
     )
     session.started = true
+    session.startsWithFollowUp = Boolean(entry.startsWithFollowUp)
     session.initialText = entry.question || turns[0]?.q || ''
-    session.historyTurns = turns.map((t) => ({ q: t.q, a: t.a }))
-    for (const t of turns) {
-      if (t.q) session.messages.push({ role: 'user', content: t.q })
+    session.historyTurns = turns.map((t, index) => ({
+      q: t.q,
+      a: t.a,
+      userContent: entry.userContents?.[index] ?? t.q
+    }))
+    for (const [index, t] of turns.entries()) {
+      if (t.q) {
+        const initial = index === 0 && !entry.startsWithFollowUp && t.q === session.initialText
+        const content = session.historyTurns[index].userContent
+        session.currentQuestion = {
+          content,
+          display: t.q,
+          initial,
+          messageIndex: session.messages.length,
+          historyIndex: index
+        }
+        session.messages.push({ role: 'user', content })
+      }
       if (t.a) session.messages.push({ role: 'assistant', content: t.a })
     }
-    session.currentDisplayQuestion = turns[turns.length - 1]?.q ?? session.initialText
     return session
   }
 
@@ -107,23 +135,9 @@ export class QuerySession {
   }
 
   async regenerate(): Promise<void> {
-    if (this.disposed) return
-    // Strip trailing assistant messages from the previous attempt.
-    while (this.messages.length && this.messages[this.messages.length - 1].role !== 'user') {
-      this.messages.pop()
-    }
-    let content = this.pendingQuestion
-    const last = this.messages[this.messages.length - 1]
-    if (last?.role === 'user') {
-      content = this.messages.pop()!.content
-    }
-    if (!content) return
-    this.pendingQuestion = null
-    this.isRegenerating = true
-    const displayQ =
-      this.currentDisplayQuestion ||
-      (this.historyTurns.length > 0 ? this.historyTurns[this.historyTurns.length - 1].q : this.initialText || content)
-    await this.run(content, displayQ)
+    if (this.disposed || !this.currentQuestion) return
+    const question = this.currentQuestion
+    await this.run(question.content, question.display, question)
   }
 
   /** 在快速切换模型/提示词/推理强度后，以最新配置重新生成当前或首轮回答 */
@@ -133,12 +147,8 @@ export class QuerySession {
       if (this.sourceText) await this.start()
       return
     }
-    const userMsgCount = this.messages.filter((m) => m.role === 'user').length
-    if (userMsgCount <= 1 && this.historyTurns.length <= 1 && this.initialText) {
-      this.messages = []
-      this.pendingQuestion = null
-      this.isRegenerating = this.historyTurns.length > 0
-      await this.run(this.wrap(this.initialText), this.initialText)
+    if (this.currentQuestion?.initial && this.initialText) {
+      await this.run(this.wrap(this.initialText), this.initialText, this.currentQuestion)
       return
     }
     await this.regenerate()
@@ -156,14 +166,6 @@ export class QuerySession {
 
   /* ------------------------------ internals ------------------------------ */
 
-  /** Move an unanswered trailing user message aside so a retry can resend it. */
-  private parkDanglingQuestion(): void {
-    const tail = this.messages[this.messages.length - 1]
-    if (tail?.role === 'user') {
-      this.pendingQuestion = this.messages.pop()!.content
-    }
-  }
-
   private wrap(text: string): string {
     const cfg = this.deps.store.get()
     const prompt = cfg.prompts.find((p) => p.id === cfg.activePromptId) ?? cfg.prompts[0]
@@ -172,19 +174,30 @@ export class QuerySession {
     return text
   }
 
-  private async run(userContent: string, displayQuestion?: string): Promise<void> {
+  private async run(
+    userContent: string,
+    displayQuestion: string,
+    previousQuestion?: SessionQuestion
+  ): Promise<void> {
     if (this.disposed) return
     const cfg = this.deps.store.get()
     const provider = cfg.providers.find((p) => p.id === cfg.activeProviderId)
     const model = cfg.activeModelId
     const reqId = `r${++this.seq}`
     this.currentReqId = reqId
+    this.controller?.abort()
+    this.controller = null
+    const question: SessionQuestion = {
+      content: userContent,
+      display: displayQuestion,
+      initial: previousQuestion?.initial ?? (this.currentQuestion === null),
+      messageIndex: previousQuestion?.messageIndex ?? this.messages.length,
+      historyIndex: previousQuestion?.historyIndex ?? this.historyTurns.length
+    }
+    this.currentQuestion = question
     this.answer = ''
     this.reasoning = ''
-    const questionLabel = displayQuestion ?? (this.currentDisplayQuestion || userContent)
-    this.currentDisplayQuestion = questionLabel
-    const wasRegenerating = this.isRegenerating
-    this.isRegenerating = false
+    const questionLabel = displayQuestion
 
     const fail = (message: string, detail?: string): void => {
       // Keep the raw server detail in the local log only; renderer gets the friendly code.
@@ -193,36 +206,31 @@ export class QuerySession {
     }
 
     if (!provider || !provider.baseUrl) {
-      // remember the question so the "Retry" button can resend it later
-      this.pendingQuestion = userContent
       fail('NO_PROVIDER')
       return
     }
     if (!model || !model.trim()) {
-      this.pendingQuestion = userContent
       fail('NO_MODEL')
       return
     }
     const apiKey = this.deps.store.getApiKey(provider.id)
     const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i.test(provider.baseUrl)
     if (!apiKey && !isLocal) {
-      this.pendingQuestion = userContent
       fail('NO_API_KEY')
       return
     }
 
-    // A dangling user message can only be left over from an interrupted
-    // attempt — keep the conversation strictly alternating (user/assistant).
-    this.parkDanglingQuestion()
-    this.messages.push({ role: 'user', content: userContent })
-
     const prompt = cfg.prompts.find((p) => p.id === cfg.activePromptId) ?? cfg.prompts[0]
     const requestMessages: ChatMessage[] = []
     if (prompt?.system) requestMessages.push({ role: 'system', content: prompt.system })
-    requestMessages.push(...this.messages)
+    // Keep completed context intact until this attempt succeeds.
+    const conversation: ChatMessage[] = [
+      ...this.messages.slice(0, question.messageIndex),
+      { role: 'user', content: userContent }
+    ]
+    requestMessages.push(...conversation)
 
     const ctrl = new AbortController()
-    this.controller?.abort()
     this.controller = ctrl
 
     this.deps.emit({ type: 'start', requestId: reqId, model: model || '(default)' })
@@ -244,7 +252,8 @@ export class QuerySession {
             timeoutSec: cfg.requestTimeoutSec,
             signal: ctrl.signal,
             onDelta: (channel, delta) => {
-              if (this.disposed || this.currentReqId !== reqId) return
+              if (this.disposed || this.currentReqId !== reqId || ctrl.signal.aborted) return
+              if (!delta) return
               receivedDelta = true
               if (channel === 'text') this.answer += delta
               else this.reasoning += delta
@@ -263,7 +272,8 @@ export class QuerySession {
             !this.disposed
           ) {
             await sleep(600)
-            if (ctrl.signal.aborted || this.disposed || this.currentReqId !== reqId) return
+            if (this.disposed || this.currentReqId !== reqId) return
+            ctrl.signal.throwIfAborted()
             continue
           }
           throw err
@@ -273,7 +283,8 @@ export class QuerySession {
 
       if (this.disposed || this.currentReqId !== reqId) return
 
-      this.messages.push({ role: 'assistant', content: this.answer })
+      ctrl.signal.throwIfAborted()
+      this.messages = [...conversation, { role: 'assistant', content: this.answer }]
       const incomplete = Boolean(result.incomplete && this.answer)
       this.deps.emit({
         type: 'done',
@@ -283,38 +294,37 @@ export class QuerySession {
         incomplete
       })
 
-      if (cfg.historyEnabled && this.answer) {
-        const turnRecord: HistoryTurn = { q: questionLabel, a: this.answer }
-        if (wasRegenerating && this.historyTurns.length > 0) {
-          this.historyTurns[this.historyTurns.length - 1] = turnRecord
-        } else {
-          this.historyTurns.push(turnRecord)
-        }
-        this.deps.history.upsertBySession(
-          {
-            id: this.id,
-            sessionId: this.id,
-            ts: Date.now(),
-            source: this.source,
-            question: this.initialText || questionLabel,
-            answer: this.answer,
-            model,
-            turns: this.historyTurns.map((x) => ({ ...x })),
-            promptId: prompt?.id,
-            promptName: prompt?.name
-          },
-          cfg.historyLimit
+      const current = this.deps.store.get()
+      if (cfg.historyEnabled && cfg.historyLimit > 0 && current.historyEnabled && current.historyLimit > 0 && this.answer) {
+        const turnRecord: SessionHistoryTurn = { q: questionLabel, a: this.answer, userContent }
+        this.historyTurns.splice(
+          question.historyIndex,
+          this.historyTurns.length - question.historyIndex,
+          turnRecord
         )
+        if (question.historyIndex === 0) this.startsWithFollowUp = !question.initial
+        const entry: HistoryEntry = {
+          id: this.id,
+          sessionId: this.id,
+          ts: Date.now(),
+          source: this.source,
+          question: this.historyTurns[0].q,
+          startsWithFollowUp: this.startsWithFollowUp,
+          answer: this.answer,
+          model,
+          turns: this.historyTurns.map(({ q, a }) => ({ q, a })),
+          userContents: this.historyTurns.map((turn) => turn.userContent),
+          promptId: prompt?.id,
+          promptName: prompt?.name
+        }
+        this.deps.history.upsertBySession(entry, current.historyLimit)
       }
     } catch (err) {
       if (this.disposed || this.currentReqId !== reqId) return
-      if (ctrl.signal.aborted && err instanceof Error && err.name === 'AbortError') {
-        this.parkDanglingQuestion()
+      if (ctrl.signal.aborted) {
         this.deps.emit({ type: 'aborted', requestId: reqId })
         return
       }
-      // keep the question around so "retry" can resend it cleanly
-      this.parkDanglingQuestion()
       if (err instanceof AIError) {
         fail(err.code || err.message, err.detail || err.message)
       } else if (err instanceof Error && err.name === 'TimeoutError') {

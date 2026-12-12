@@ -1,6 +1,6 @@
 import { safeStorage } from 'electron'
 import { join } from 'node:path'
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, unlinkSync } from 'node:fs'
 import type {
   AppConfig,
   PromptPreset,
@@ -13,7 +13,7 @@ import type {
 } from '@shared/types'
 import { CONFIG_VERSION, BUILTIN_PROMPTS, createDefaultConfig } from '@shared/defaults'
 import { PROVIDER_PRESETS, providerFromPreset } from '@shared/presets'
-import { ensureDir, readJsonSafe, writeFileAtomic } from './utils/fs'
+import { ensureDir, writeFileAtomic } from './utils/fs'
 
 const REASONING_LEVELS: ReasoningLevel[] = ['off', 'low', 'medium', 'high', 'max']
 const SELECTION_MODES: SelectionMode[] = ['auto', 'clipboard', 'manual']
@@ -78,8 +78,11 @@ export class ConfigStore {
 
   private load(): void {
     ensureDir(this.dir)
-    const raw = readJsonSafe<Partial<AppConfig>>(this.configPath)
-    if (!raw) this.firstRun = true
+    this.firstRun = !existsSync(this.configPath)
+    const raw = this.firstRun ? null : JSON.parse(readFileSync(this.configPath, 'utf8')) as Partial<AppConfig>
+    if (!this.firstRun && (!raw || typeof raw !== 'object' || Array.isArray(raw))) {
+      throw new Error('Invalid configuration object')
+    }
     // v1 wrote clipboardFallback=true by default, with no record of opt-in.
     // Migrate only auto capture; explicit clipboard/manual modes stay intact.
     // Once versioned, a newly enabled fallback remains an explicit user choice.
@@ -101,14 +104,23 @@ export class ConfigStore {
    */
   initSecrets(): void {
     if (this.secretsInitialized) return
-    this.secretsInitialized = true
-    if (!existsSync(this.secretsPath)) return
+    if (!existsSync(this.secretsPath)) {
+      this.secretsInitialized = true
+      return
+    }
     try {
       this.encryptionAvailable = safeStorage.isEncryptionAvailable()
     } catch {
       this.encryptionAvailable = false
     }
-    this.loadSecrets()
+    this.secretsInitialized = this.loadSecrets()
+    this.listeners.forEach((cb) => {
+      try {
+        cb()
+      } catch (err) {
+        console.warn('[store] listener failed:', err)
+      }
+    })
   }
 
   private secretsInitialized = false
@@ -132,30 +144,36 @@ export class ConfigStore {
     return cfg
   }
 
-  private loadSecrets(): void {
+  private loadSecrets(): boolean {
     try {
-      if (!existsSync(this.secretsPath)) return
+      if (!existsSync(this.secretsPath)) return true
       const raw = JSON.parse(readFileSync(this.secretsPath, 'utf8')) as SecretsFile
       let json: string
       if (raw.encrypted) {
         if (this.encryptionAvailable !== true) {
           console.warn('[store] secrets are encrypted but OS encryption is unavailable; keys not loaded')
-          return
+          return false
         }
         json = safeStorage.decryptString(Buffer.from(raw.data, 'base64'))
       } else {
         json = raw.data
       }
       const obj = JSON.parse(json) as Record<string, string>
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj) ||
+          Object.values(obj).some((v) => typeof v !== 'string')) {
+        throw new Error('Invalid stored keys')
+      }
       this.keys = new Map(Object.entries(obj).filter(([, v]) => typeof v === 'string' && v.length > 0))
+      return true
     } catch (err) {
       console.warn('[store] failed to load secrets:', err)
+      return false
     }
   }
 
   /** Returns false when keys could not be persisted securely. */
-  private saveSecrets(): boolean {
-    const json = JSON.stringify(Object.fromEntries(this.keys))
+  private saveSecrets(keys: Map<string, string>, allowPlaintextSecrets: boolean): boolean {
+    const json = JSON.stringify(Object.fromEntries(keys))
     let enc = false
     try {
       enc = safeStorage.isEncryptionAvailable()
@@ -171,11 +189,16 @@ export class ConfigStore {
       writeFileAtomic(this.secretsPath, JSON.stringify(file), 0o600)
       return true
     }
-    if (this.config.allowPlaintextSecrets) {
+    if (allowPlaintextSecrets) {
       // Explicit user opt-in only — never downgrade silently.
       const file: SecretsFile = { encrypted: false, data: json }
       writeFileAtomic(this.secretsPath, JSON.stringify(file), 0o600)
       return true
+    }
+    if (existsSync(this.secretsPath)) {
+      const stored = JSON.parse(readFileSync(this.secretsPath, 'utf8')) as SecretsFile
+      if (stored.encrypted) throw new Error('Secure storage unavailable; refusing to replace encrypted keys')
+      unlinkSync(this.secretsPath)
     }
     console.warn(
       '[store] OS keychain unavailable and plaintext storage not allowed — keys kept in memory only'
@@ -219,17 +242,30 @@ export class ConfigStore {
 
   patch(patch: ConfigPatch): void {
     const { secrets, ...rest } = patch
-    if (secrets) {
-      for (const [providerId, value] of Object.entries(secrets)) {
-        if (value === null) this.keys.delete(providerId)
-        else if (typeof value === 'string' && value.length > 0) this.keys.set(providerId, value)
-      }
-      if (!this.saveSecrets()) {
-        console.warn('[store] key(s) kept in memory only — secure storage unavailable')
+    const next = this.sanitize({ ...this.config, ...rest })
+    let nextKeys = this.keys
+    if (secrets || next.allowPlaintextSecrets !== this.config.allowPlaintextSecrets) {
+      this.initSecrets()
+      if (!this.secretsInitialized) throw new Error('Stored keys could not be loaded; refusing to overwrite them')
+      nextKeys = new Map(this.keys)
+      for (const [providerId, value] of Object.entries(secrets ?? {})) {
+        if (value === null) nextKeys.delete(providerId)
+        else if (typeof value === 'string' && value.length > 0) nextKeys.set(providerId, value)
       }
     }
-    this.config = this.sanitize({ ...this.config, ...rest })
-    this.persistConfig()
+    this.persistConfig(next)
+    if (nextKeys !== this.keys) {
+      try {
+        if (!this.saveSecrets(nextKeys, next.allowPlaintextSecrets)) {
+          console.warn('[store] key(s) kept in memory only — secure storage unavailable')
+        }
+      } catch (err) {
+        this.persistConfig()
+        throw err
+      }
+    }
+    this.config = next
+    this.keys = nextKeys
     this.listeners.forEach((cb) => {
       try {
         cb()
@@ -242,6 +278,10 @@ export class ConfigStore {
   /* ------------------------------ helpers ------------------------------ */
 
   private sanitize(cfg: AppConfig): AppConfig {
+    const defaults = createDefaultConfig()
+    cfg = Object.fromEntries(Object.entries(defaults).map(([key, value]) => [
+      key, Object.hasOwn(cfg, key) ? cfg[key as keyof AppConfig] : value
+    ])) as unknown as AppConfig
     cfg.version = CONFIG_VERSION
     if (!LOCALES.includes(cfg.locale)) cfg.locale = 'system'
     if (!THEMES.includes(cfg.theme)) cfg.theme = 'system'
@@ -254,46 +294,75 @@ export class ConfigStore {
     cfg.requestTimeoutSec = clamp(cfg.requestTimeoutSec, 5, 600, 60)
     cfg.historyLimit = clamp(cfg.historyLimit, 0, 500, 50)
     if (typeof cfg.shortcut !== 'string' || cfg.shortcut.trim() === '') cfg.shortcut = 'Alt+Shift+D'
-    if (typeof cfg.clipboardFallback !== 'boolean') cfg.clipboardFallback = false
-    if (typeof cfg.allowPlaintextSecrets !== 'boolean') cfg.allowPlaintextSecrets = false
-    if (cfg.temperature != null && (typeof cfg.temperature !== 'number' || cfg.temperature < 0 || cfg.temperature > 2)) {
+    for (const key of ['launchAtLogin', 'clipboardFallback', 'hideOnBlur', 'showReasoning', 'historyEnabled', 'allowPlaintextSecrets'] as const) {
+      if (typeof cfg[key] !== 'boolean') cfg[key] = defaults[key]
+    }
+    if (cfg.temperature != null && (typeof cfg.temperature !== 'number' || !Number.isFinite(cfg.temperature) || cfg.temperature < 0 || cfg.temperature > 2)) {
       cfg.temperature = null
     }
     if (!Array.isArray(cfg.prompts) || cfg.prompts.length === 0) {
       cfg.prompts = [...BUILTIN_PROMPTS]
     }
-    cfg.prompts = cfg.prompts.filter((p): p is PromptPreset => !!p && typeof p.id === 'string')
+    const promptIds = new Set<string>()
+    cfg.prompts = cfg.prompts.filter((p): p is PromptPreset => {
+      if (!p || typeof p.id !== 'string' || !p.id.trim() || promptIds.has(p.id) ||
+          typeof p.name !== 'string' || typeof p.system !== 'string' || typeof p.template !== 'string') return false
+      promptIds.add(p.id)
+      return true
+    }).map((p) => ({ id: p.id, name: p.name, system: p.system, template: p.template, builtin: p.builtin === true }))
+    if (cfg.prompts.length === 0) cfg.prompts = BUILTIN_PROMPTS.map((p) => ({ ...p }))
     if (!cfg.prompts.some((p) => p.id === cfg.activePromptId)) {
       cfg.activePromptId = cfg.prompts[0]?.id ?? 'lookup-zh'
     }
     if (!Array.isArray(cfg.providers)) cfg.providers = []
+    const providerIds = new Set<string>()
     cfg.providers = cfg.providers
-      .filter((p): p is ProviderConfig => !!p && typeof p.id === 'string' && typeof p.baseUrl === 'string')
-      .map((p) => ({
-        id: String(p.id),
-        name: String(p.name ?? p.id),
-        kind: p.kind === 'anthropic' ? ('anthropic' as const) : ('openai-compatible' as const),
-        baseUrl: String(p.baseUrl ?? ''),
-        customHeaders:
-          p.customHeaders && typeof p.customHeaders === 'object' ? p.customHeaders : undefined,
-        models: Array.isArray(p.models)
-          ? p.models.filter((m) => m && typeof m.id === 'string').map((m) => ({ ...m }))
-          : [],
-        reasoningStyle: VALID_REASONING_STYLES.includes(p.reasoningStyle)
-          ? p.reasoningStyle
-          : (LEGACY_STYLE_MAP[p.reasoningStyle as string] ?? 'auto')
-      }))
+      .filter((p): p is ProviderConfig => {
+        if (!p || typeof p.id !== 'string' || !p.id.trim() || providerIds.has(p.id) || typeof p.baseUrl !== 'string') return false
+        providerIds.add(p.id)
+        return true
+      })
+      .map((p) => {
+        const modelIds = new Set<string>()
+        return {
+          id: String(p.id),
+          name: typeof p.name === 'string' ? p.name : p.id,
+          kind: p.kind === 'anthropic' ? ('anthropic' as const) : ('openai-compatible' as const),
+          baseUrl: String(p.baseUrl ?? ''),
+          customHeaders:
+            p.customHeaders && typeof p.customHeaders === 'object' && !Array.isArray(p.customHeaders)
+              ? Object.fromEntries(Object.entries(p.customHeaders).filter(([, value]) => typeof value === 'string'))
+              : undefined,
+          models: Array.isArray(p.models)
+            ? p.models.filter((m) => {
+                if (!m || typeof m.id !== 'string' || !m.id.trim() || modelIds.has(m.id)) return false
+                modelIds.add(m.id)
+                return true
+              }).map((m) => ({
+                id: m.id,
+                label: typeof m.label === 'string' ? m.label : undefined,
+                reasoning: typeof m.reasoning === 'boolean' ? m.reasoning : undefined,
+                contextWindow: typeof m.contextWindow === 'number' && Number.isFinite(m.contextWindow) && m.contextWindow > 0
+                  ? m.contextWindow : undefined
+              }))
+            : [],
+          reasoningStyle: VALID_REASONING_STYLES.includes(p.reasoningStyle)
+            ? p.reasoningStyle
+            : (typeof p.reasoningStyle === 'string' && Object.hasOwn(LEGACY_STYLE_MAP, p.reasoningStyle)
+                ? LEGACY_STYLE_MAP[p.reasoningStyle] : 'auto')
+        }
+      })
     const active = cfg.providers.find((p) => p.id === cfg.activeProviderId)
     if (!active) {
       cfg.activeProviderId = cfg.providers[0]?.id ?? ''
       cfg.activeModelId = cfg.providers[0]?.models[0]?.id ?? ''
-    } else if (!active.models.some((m) => m.id === cfg.activeModelId) && active.models.length > 0) {
-      cfg.activeModelId = active.models[0].id
+    } else if (!active.models.some((m) => m.id === cfg.activeModelId)) {
+      cfg.activeModelId = active.models[0]?.id ?? ''
     }
     return cfg
   }
 
-  private persistConfig(): void {
-    writeFileAtomic(this.configPath, JSON.stringify(this.config, null, 2), 0o600)
+  private persistConfig(config = this.config): void {
+    writeFileAtomic(this.configPath, JSON.stringify(config, null, 2), 0o600)
   }
 }

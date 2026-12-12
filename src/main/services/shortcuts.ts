@@ -1,24 +1,22 @@
 import { globalShortcut } from 'electron'
 
-let current: string | null = null
+let current: { accelerator: string; handler: () => void } | null = null
 
 /** Register the single global hotkey. Returns false when the combo is taken. */
 export function registerShortcut(accelerator: string, handler: () => void): boolean {
-  if (current) {
-    try {
-      globalShortcut.unregister(current)
-    } catch {
-      /* ignore */
-    }
+  if (current?.accelerator === accelerator) {
+    current.handler = handler
+    return true
   }
-  current = null
+  const registration = { accelerator, handler }
   try {
-    const ok = globalShortcut.register(accelerator, handler)
-    if (ok) current = accelerator
-    return ok
+    if (!globalShortcut.register(accelerator, () => registration.handler())) return false
   } catch {
     return false
   }
+  if (current) globalShortcut.unregister(current.accelerator)
+  current = registration
+  return true
 }
 
 /**
@@ -51,5 +49,5 @@ export function unregisterAll(): void {
 }
 
 export function getRegisteredShortcut(): string | null {
-  return current
+  return current?.accelerator ?? null
 }

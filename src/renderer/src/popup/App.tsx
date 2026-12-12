@@ -68,12 +68,15 @@ function PopupCard(): React.JSX.Element {
   const store = usePopupStore()
   const shellRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const switcherButtonRef = useRef<HTMLButtonElement>(null)
+  const composingRef = useRef(false)
   const bodyRef = useRef<HTMLDivElement>(null)
   const followingRef = useRef(true)
   const [draft, setDraft] = useState('')
   const [showLatest, setShowLatest] = useState(false)
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [pinned, setPinned] = useState(false)
+  const [actionError, setActionError] = useState('')
   const busy = store.status === 'waiting' || store.status === 'streaming'
   const hasTurns = store.turns.length > 0
   const cfg = store.config
@@ -82,7 +85,7 @@ function PopupCard(): React.JSX.Element {
   const fontSize = cfg?.popupFontSize ?? 14
   const level = cfg?.reasoningLevel
   const activePrompt = cfg?.prompts?.find((p) => p.id === cfg.activePromptId)
-  const rawModel = store.model || cfg?.activeModelId || ''
+  const rawModel = cfg ? cfg.activeModelId : store.model
   const modelText = rawModel + (level && level !== 'off' ? ` · ${level}` : '')
   const modelLabel = activePrompt?.name && modelText ? `${activePrompt.name} · ${modelText}` : (activePrompt?.name || modelText)
   const last = store.turns[store.turns.length - 1]
@@ -103,6 +106,10 @@ function PopupCard(): React.JSX.Element {
     lastAnswer: last?.a ?? '',
     prompts: cfg?.prompts ?? [],
     fontSize
+  }
+  const closeSwitcher = (): void => {
+    setSwitcherOpen(false)
+    switcherButtonRef.current?.focus()
   }
 
   // Grow naturally up to the user's cap. Native positioning/fullscreen behavior
@@ -137,8 +144,12 @@ function PopupCard(): React.JSX.Element {
     setShowLatest(false)
     setSwitcherOpen(false)
     setPinned(false)
+    setActionError('')
+    composingRef.current = false
     if (!usePopupStore.getState().question) {
-      const id = window.setTimeout(() => inputRef.current?.focus(), 80)
+      const id = window.setTimeout(() => {
+        if (!keyContextRef.current.switcherOpen) inputRef.current?.focus()
+      }, 80)
       return () => window.clearTimeout(id)
     }
     return undefined
@@ -159,18 +170,24 @@ function PopupCard(): React.JSX.Element {
   }, [store.turns, store.status])
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.isComposing || e.keyCode === 229) return
+    const onKey = async (e: KeyboardEvent): Promise<void> => {
+      if (e.defaultPrevented || composingRef.current || e.isComposing || e.keyCode === 229) return
       if (e.key === 'Escape') {
+        e.preventDefault()
+        if (e.repeat) return
         if (keyContextRef.current.switcherOpen) {
-          setSwitcherOpen(false)
+          closeSwitcher()
           return
         }
         window.api.popup.close()
         return
       }
       const mod = e.metaKey || e.ctrlKey
-      if (!mod) return
+      if (!mod || e.altKey) return
+      if (e.repeat && (['r', 'p', ',', '0'].includes(e.key.toLowerCase()) || /^[1-6]$/.test(e.key) || (e.shiftKey && e.key.toLowerCase() === 'c' && keyContextRef.current.lastAnswer))) {
+        e.preventDefault()
+        return
+      }
       if (e.key === ',') {
         e.preventDefault?.()
         window.api.app?.openSettings?.()
@@ -185,7 +202,12 @@ function PopupCard(): React.JSX.Element {
       }
       if (e.shiftKey && e.key.toLowerCase() === 'c' && keyContextRef.current.lastAnswer) {
         e.preventDefault?.()
-        window.api.popup.copy(keyContextRef.current.lastAnswer)
+        setActionError('')
+        try {
+          await window.api.popup.copy(keyContextRef.current.lastAnswer)
+        } catch (error) {
+          setActionError(String(error))
+        }
         return
       }
       if (e.key.toLowerCase() === 'p') {
@@ -199,18 +221,28 @@ function PopupCard(): React.JSX.Element {
         const target = keyContextRef.current.prompts[Number(e.key) - 1]
         if (target) {
           e.preventDefault?.()
-          void window.api.popup.quickSwitch?.({
-            promptId: target.id,
-            requery: keyContextRef.current.hasTurns && !keyContextRef.current.busy
-          })
+          setActionError('')
+          try {
+            await window.api.popup.quickSwitch({
+              promptId: target.id,
+              requery: keyContextRef.current.hasTurns && !keyContextRef.current.busy
+            })
+          } catch (error) {
+            setActionError(String(error))
+          }
         }
         return
       }
       if (e.key === '=' || e.key === '+' || e.key === '-' || e.key === '0') {
         e.preventDefault?.()
+        setActionError('')
         const cur = keyContextRef.current.fontSize
         const next = e.key === '0' ? 14 : Math.min(18, Math.max(12, cur + (e.key === '-' ? -1 : 1)))
-        void window.api.popup.quickSwitch?.({ popupFontSize: next })
+        try {
+          await window.api.popup.quickSwitch({ popupFontSize: next })
+        } catch (error) {
+          setActionError(String(error))
+        }
       }
     }
     window.addEventListener('keydown', onKey)
@@ -219,7 +251,7 @@ function PopupCard(): React.JSX.Element {
 
   const submit = (): void => {
     const text = draft.trim()
-    if (!text || ['waiting', 'streaming'].includes(usePopupStore.getState().status)) return
+    if (!text || composingRef.current || ['waiting', 'streaming'].includes(usePopupStore.getState().status)) return
     followingRef.current = true
     setShowLatest(false)
     setDraft('')
@@ -237,11 +269,12 @@ function PopupCard(): React.JSX.Element {
             <span className="head__brand">AskThis</span>
             {cfg ? (
               <button
+                ref={switcherButtonRef}
                 type="button"
                 className={`head__model head__model--btn${switcherOpen ? ' head__model--open' : ''}`}
                 title={modelLabel}
                 aria-expanded={switcherOpen}
-                onClick={() => setSwitcherOpen((v) => !v)}
+                onClick={() => switcherOpen ? closeSwitcher() : setSwitcherOpen(true)}
               >
                 <span className="head__model-text">{modelLabel}</span>
                 <span className="head__model-caret" aria-hidden="true">▾</span>
@@ -272,7 +305,7 @@ function PopupCard(): React.JSX.Element {
           <QuickSwitcher
             cfg={cfg}
             canRequery={hasTurns && !busy}
-            onClose={() => setSwitcherOpen(false)}
+            onClose={closeSwitcher}
           />
         ) : null}
 
@@ -310,8 +343,10 @@ function PopupCard(): React.JSX.Element {
               aria-label={hasTurns ? t('popup.ask.placeholder') : t('popup.placeholder')}
               placeholder={hasTurns ? t('popup.ask.placeholder') : t('popup.placeholder')}
               onChange={(e) => setDraft(e.target.value)}
+              onCompositionStart={() => { composingRef.current = true }}
+              onCompositionEnd={() => { composingRef.current = false }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+                if (e.key === 'Enter' && !e.shiftKey && !composingRef.current && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
                   e.preventDefault()
                   submit()
                 }
@@ -324,6 +359,7 @@ function PopupCard(): React.JSX.Element {
               </button>
             )}
           </div>
+          {actionError ? <div role="alert" className="turn__error">{actionError}</div> : null}
           <footer className="composer__hints" hidden={hasTurns && !draft.length}>
             <span role="status">{busy ? t('popup.draftHint') : <><kbd>↵</kbd> {t('popup.sendHint')}<span className="hint-secondary"> · <kbd>⇧ ↵</kbd> {t('popup.newline')}</span></>}</span>
             <span><kbd>esc</kbd> {t('popup.close')}</span>
@@ -344,18 +380,39 @@ function QuickSwitcher({
   onClose: () => void
 }): React.JSX.Element {
   const t = useT()
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const switchSeq = useRef(0)
+  const [switchError, setSwitchError] = useState('')
+  useEffect(() => {
+    dialogRef.current?.querySelector<HTMLElement>('button, select')?.focus()
+    return () => { ++switchSeq.current }
+  }, [])
   const modelValue = `${cfg.activeProviderId}::${cfg.activeModelId}`
-  const apply = (patch: Parameters<typeof window.api.popup.quickSwitch>[0], closeAfter = false): void => {
-    void window.api.popup.quickSwitch?.(patch).then((next) => {
-      if (next) usePopupStore.getState().setConfig(next)
-    })
-    if (closeAfter) onClose()
+  const apply = async (patch: Parameters<typeof window.api.popup.quickSwitch>[0], closeAfter = false): Promise<void> => {
+    const seq = ++switchSeq.current
+    setSwitchError('')
+    try {
+      const next = await window.api.popup.quickSwitch(patch)
+      if (seq !== switchSeq.current) return
+      usePopupStore.getState().setConfig(next)
+      if (closeAfter) onClose()
+    } catch (error) {
+      if (seq === switchSeq.current) setSwitchError(String(error))
+    }
   }
 
   return (
     <>
       <div className="switcher-backdrop" onClick={onClose} />
-      <div className="switcher" role="dialog" aria-label={t('popup.switcher.prompt')}>
+      <div className="switcher" ref={dialogRef} role="dialog" aria-modal="true" aria-label={t('popup.switcher.prompt')}
+        onKeyDown={(e) => {
+          if (e.key !== 'Tab') return
+          const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), select:not(:disabled)'))
+          const first = controls[0]
+          const last = controls[controls.length - 1]
+          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+        }}>
         <div className="switcher__chips" role="group" aria-label={t('popup.switcher.prompt')}>
           {(cfg.prompts ?? []).map((p) => (
             <button
@@ -411,6 +468,7 @@ function QuickSwitcher({
             ))}
           </div>
         </div>
+        {switchError ? <div role="alert" className="turn__error">{switchError}</div> : null}
 
         {canRequery ? (
           <div className="switcher__foot">
@@ -438,8 +496,26 @@ function TurnView({ turn, first, source, isLast, status, showReasoning }: {
   const active = isLast && (status === 'waiting' || status === 'streaming')
   const [copied, setCopied] = useState(false)
   const [copiedMd, setCopiedMd] = useState(false)
+  const [copyError, setCopyError] = useState('')
   const [sourceExpanded, setSourceExpanded] = useState(false)
   const copyTimer = useRef<number | undefined>(undefined)
+  const copySeq = useRef(0)
+  const copy = async (text: string, markdown: boolean): Promise<void> => {
+    const seq = ++copySeq.current
+    window.clearTimeout(copyTimer.current)
+    setCopied(false)
+    setCopiedMd(false)
+    setCopyError('')
+    try {
+      await window.api.popup.copy(text)
+      if (seq !== copySeq.current) return
+      setCopied(!markdown)
+      setCopiedMd(markdown)
+      copyTimer.current = window.setTimeout(() => { setCopied(false); setCopiedMd(false) }, 1600)
+    } catch (error) {
+      if (seq === copySeq.current) setCopyError(String(error))
+    }
+  }
   const isLongSource = q.length > 260 || q.split('\n').length > 5
   const totalTokens =
     usage?.totalTokens ??
@@ -449,7 +525,8 @@ function TurnView({ turn, first, source, isLast, status, showReasoning }: {
   useEffect(() => {
     setCopied(false)
     setCopiedMd(false)
-    return () => window.clearTimeout(copyTimer.current)
+    setCopyError('')
+    return () => { ++copySeq.current; window.clearTimeout(copyTimer.current) }
   }, [a])
   return (
     <section className={`turn${first ? ' turn--first' : ''}`}>
@@ -472,9 +549,9 @@ function TurnView({ turn, first, source, isLast, status, showReasoning }: {
         <Markdown
           className="turn__a"
           text={a}
+          onCopyCode={window.api.popup.copy}
           copyLabel={t('popup.copyCode')}
           copiedLabel={t('popup.codeCopied')}
-          onCopyCode={(code) => window.api.popup.copy(code)}
         />
       ) : null}
       {active && a ? <span className="cursor" aria-label={t('popup.answering')} /> : null}
@@ -482,20 +559,8 @@ function TurnView({ turn, first, source, isLast, status, showReasoning }: {
       {incomplete ? <div className="turn__note">{t('popup.incomplete')}</div> : null}
       {stopped ? <div className="turn__note">{t('err.ABORTED')}</div> : null}
       {!active && (a || (isLast && status === 'done')) ? <div className="turn__actions">
-        {a ? <button className="turn__action" aria-label={t('popup.copy')} onClick={() => {
-          window.api.popup.copy(a)
-          setCopied(true)
-          setCopiedMd(false)
-          window.clearTimeout(copyTimer.current)
-          copyTimer.current = window.setTimeout(() => setCopied(false), 1600)
-        }}>{copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}<span>{copied ? t('popup.copied') : t('popup.copy')}</span></button> : null}
-        {a && q ? <button className="turn__action" aria-label={t('popup.copyMarkdown')} onClick={() => {
-          window.api.popup.copy(`**Q:**\n${q}\n\n**A:**\n${a}`)
-          setCopiedMd(true)
-          setCopied(false)
-          window.clearTimeout(copyTimer.current)
-          copyTimer.current = window.setTimeout(() => setCopiedMd(false), 1600)
-        }}>{copiedMd ? <CheckIcon size={12} /> : <CopyIcon size={12} />}<span>{copiedMd ? t('popup.markdownCopied') : t('popup.copyMarkdown')}</span></button> : null}
+        {a ? <button className="turn__action" aria-label={t('popup.copy')} onClick={() => copy(a, false)}>{copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}<span>{copied ? t('popup.copied') : t('popup.copy')}</span></button> : null}
+        {a && q ? <button className="turn__action" aria-label={t('popup.copyMarkdown')} onClick={() => copy(`**Q:**\n${q}\n\n**A:**\n${a}`, true)}>{copiedMd ? <CheckIcon size={12} /> : <CopyIcon size={12} />}<span>{copiedMd ? t('popup.markdownCopied') : t('popup.copyMarkdown')}</span></button> : null}
         {isLast ? <button className="turn__action" aria-label={t('popup.regenerate')} onClick={() => window.api.popup.regenerate()}><RefreshIcon size={12} /><span>{t('popup.regenerate')}</span></button> : null}
         {elapsedMs != null ? (
           <span className="turn__time">
@@ -505,6 +570,7 @@ function TurnView({ turn, first, source, isLast, status, showReasoning }: {
           </span>
         ) : null}
       </div> : null}
+      {copyError ? <div role="alert" className="turn__error">{copyError}</div> : null}
     </section>
   )
 }

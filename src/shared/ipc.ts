@@ -37,6 +37,7 @@ export const IPC = {
 
   /* history */
   HistoryList: 'history:list',
+  HistoryChanged: 'history:changed', // main → settings
   HistoryReopen: 'history:reopen',
   HistoryDelete: 'history:delete',
   HistoryClear: 'history:clear'

@@ -192,7 +192,7 @@ def main():
         e2e.CDP_PORT = port  # The reused CDP transport uses this only for its Origin.
         cdp = connect_packaged_target(port, clone, 'popup')
         settings = connect_packaged_target(port, clone, 'settings')
-        assert wait_for(lambda: settings.ev('!!window.api?.config && document.querySelectorAll(".sidebar__item").length===5'))
+        assert wait_for(lambda: settings.ev('!!window.api?.config && document.querySelectorAll(".sidebar__item").length===6'))
         hs('hs.eventtap.keyStroke({"ctrl","alt","shift"},"9",0);return "opened"')
         assert wait_for(lambda: cdp.ev('document.hasFocus() && !!document.querySelector(".composer__input")'), 8)
         cdp.ev('''(() => {const e=document.querySelector('.composer__input');
@@ -210,7 +210,7 @@ def main():
             time.sleep(.2)
             popup = inspect_logo(cdp, '.head__logo svg', 'small-mark.svg', 16)
             sidebar = inspect_logo(settings, '.sidebar__foot svg', 'small-mark.svg', 12)
-            settings.ev('document.querySelectorAll(".sidebar__item")[4].click()')
+            settings.ev('document.querySelector(".sidebar__item[data-tab=about]").click()')
             assert wait_for(lambda: settings.ev('!!document.querySelector(".about__hero svg")'))
             about = inspect_logo(settings, '.about__hero svg', 'mark.svg', 44)
             ratios = {'popup': contrast(cdp, '.head__logo svg', '.popup-card'),

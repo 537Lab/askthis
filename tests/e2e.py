@@ -63,6 +63,7 @@ def check(name, ok, detail=''):
 
 class MockHandler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
+    error_attempts = 0
 
     def log_message(self, *args):
         pass
@@ -89,6 +90,7 @@ class MockHandler(BaseHTTPRequestHandler):
         last_user = next((m.get('content', '') for m in reversed(messages) if m.get('role') == 'user'), '')
 
         if 'ERROR' in last_user:
+            type(self).error_attempts += 1
             payload = json.dumps({'error': {'message': 'mock internal error'}}).encode()
             self.send_response(500)
             self.send_header('Content-Type', 'application/json')
@@ -218,6 +220,7 @@ def main():
         test_dir = tempfile.mkdtemp(prefix='askthis-e2e-', dir=os.environ.get('TMPDIR'))
         cfg = {
             'version': 2,
+            'locale': 'zh-CN',
             'shortcut': 'Alt+Shift+D',
             'providers': [{
                 'id': 'e2e-mock', 'name': 'E2E Mock', 'kind': 'openai-compatible',
@@ -288,8 +291,8 @@ def run_tests(args, target):
         check('stop button aborts the request', bool(stopped))
         check('stopped before first text retains regenerate without an empty copy action', cdp.ev('''(() => {
           const last = Array.from(document.querySelectorAll('.turn')).at(-1);
-          return !!last?.querySelector('[aria-label="重新生成"],[aria-label="Regenerate"]') &&
-            !last?.querySelector('[aria-label="复制结果"],[aria-label="Copy"]');
+          return !!last?.querySelector('[aria-label="重试"],[aria-label="Retry"]') &&
+            !last?.querySelector('[aria-label="复制"],[aria-label="Copy"]');
         })()''') is True)
 
         print('7. error handling (HTTP 500)')
@@ -305,10 +308,11 @@ def run_tests(args, target):
         err_text = None
         while time.time() < deadline:
             err_text = cdp.ev('(document.querySelector(".turn__error")||{}).textContent || ""')
-            if err_text and 'mock internal error' in err_text:
+            if err_text:
                 break
             time.sleep(0.6)
-        check('error from provider is shown', bool(err_text and 'mock internal error' in err_text), (err_text or '')[:60])
+        check('HTTP 500 retries exactly once before any output', MockHandler.error_attempts == 2, str(MockHandler.error_attempts))
+        check('HTTP 500 shows localized service error', err_text == '模型服务暂时不可用，请稍后重试', (err_text or '')[:60])
 
         for case in ('EMPTY', 'REASONING_ONLY'):
             cdp.ev('''(() => {
@@ -324,8 +328,8 @@ def run_tests(args, target):
                   const turn = Array.from(document.querySelectorAll('.turn')).at(-1);
                   return document.querySelector('.popup-shell').dataset.status === 'done' &&
                     turn?.querySelector('.turn__q-text')?.textContent === ''' + json.dumps(case) + ''' &&
-                    !!turn.querySelector('[aria-label="重新生成"],[aria-label="Regenerate"]') &&
-                    !turn.querySelector('.turn__a,[aria-label="复制结果"],[aria-label="Copy"]');
+                    !!turn.querySelector('[aria-label="重试"],[aria-label="Retry"]') &&
+                    !turn.querySelector('.turn__a,[aria-label="复制"],[aria-label="Copy"]');
                 })()''') is True
                 if complete:
                     break

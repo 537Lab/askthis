@@ -14,7 +14,7 @@ export function PromptsSection(): React.JSX.Element {
   if (!editing) return <></>
 
   const update = (partial: Partial<PromptPreset>): void => {
-    void patch({ prompts: config.prompts.map((p) => (p.id === editing.id ? { ...p, ...partial } : p)) })
+    void patch((latest) => ({ prompts: latest.prompts.map((p) => (p.id === editing.id ? { ...p, ...partial } : p)) }))
   }
 
   const builtinVersion = BUILTIN_PROMPTS.find((b) => b.id === editing.id)
@@ -36,26 +36,27 @@ export function PromptsSection(): React.JSX.Element {
       name: `${editing.name} (copy)`,
       builtin: false
     }
-    await patch({ prompts: [...config.prompts, np] })
+    await patch((latest) => ({ prompts: [...latest.prompts, np] }))
     setEditingId(np.id)
   }
 
   const remove = async (): Promise<void> => {
-    const next = config.prompts.filter((p) => p.id !== editing.id)
-    const nextActive = isActive ? (next[0]?.id ?? '') : config.activePromptId
-    await patch({ prompts: next, activePromptId: nextActive })
-    setEditingId(next[0]?.id ?? '')
+    const saved = await patch((latest) => {
+      const next = latest.prompts.filter((p) => p.id !== editing.id)
+      return { prompts: next, activePromptId: latest.activePromptId === editing.id ? (next[0]?.id ?? '') : latest.activePromptId }
+    })
+    setEditingId(saved.prompts[0]?.id ?? '')
   }
 
   const restore = (): void => {
     if (!builtinVersion) return
-    void patch({
-      prompts: config.prompts.map((p) =>
+    void patch((latest) => ({
+      prompts: latest.prompts.map((p) =>
         p.id === editing.id
           ? { ...p, name: builtinVersion.name, system: builtinVersion.system, template: builtinVersion.template }
           : p
       )
-    })
+    }))
   }
 
   const addNew = async (): Promise<void> => {
@@ -65,7 +66,7 @@ export function PromptsSection(): React.JSX.Element {
       system: '',
       template: '{{text}}'
     }
-    await patch({ prompts: [...config.prompts, np] })
+    await patch((latest) => ({ prompts: [...latest.prompts, np] }))
     setEditingId(np.id)
   }
 

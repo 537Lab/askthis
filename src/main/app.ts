@@ -61,6 +61,7 @@ function sanitizePatch(patch: ConfigPatch | undefined): ConfigPatch {
 export class AskThisApp {
   private store: ConfigStore
   private history: HistoryStore
+  private unsubscribeHistory: (() => void) | null = null
   private popup: PopupWindow
   private settingsWindow: SettingsWindow
   private session: QuerySession | null = null
@@ -71,6 +72,7 @@ export class AskThisApp {
   private popupShownAt = 0
   /** Re-entrancy guard: the hotkey can fire again while capture is in flight. */
   private opening = false
+  private quickLookGeneration = 0
 
   constructor() {
     const dir = app.getPath('userData')
@@ -96,6 +98,9 @@ export class AskThisApp {
       const pub = this.store.getPublic()
       this.popup.send(IPC.ConfigChanged, pub)
       this.settingsWindow.send(IPC.ConfigChanged, pub)
+    })
+    this.unsubscribeHistory = this.history.onChange(() => {
+      this.settingsWindow.send(IPC.HistoryChanged, undefined)
     })
 
     // Load persisted API keys once the app is fully up (tray + shortcut live),
@@ -131,6 +136,10 @@ export class AskThisApp {
 
   shutdown(): void {
     this.quitting = true
+    this.unsubscribeHistory?.()
+    this.unsubscribeHistory = null
+    this.quickLookGeneration++
+    this.stopEscMonitor()
     this.session?.dispose()
     this.session = null
     destroyTray()
@@ -140,7 +149,7 @@ export class AskThisApp {
   /* ============================== core flows ============================== */
 
   async openQuickLook(): Promise<void> {
-    if (this.opening) return
+    if (this.opening || this.quitting) return
     this.opening = true
     try {
       await this.openQuickLookInner()
@@ -150,6 +159,7 @@ export class AskThisApp {
   }
 
   private async openQuickLookInner(): Promise<void> {
+    const generation = ++this.quickLookGeneration
     const cfg = this.store.get()
 
     // If the popup currently owns keyboard focus (user was typing in it),
@@ -159,6 +169,7 @@ export class AskThisApp {
       if (win?.isFocused()) {
         this.popup.hide()
         await sleep(90)
+        if (this.quitting || generation !== this.quickLookGeneration) return
       }
     }
 
@@ -172,6 +183,7 @@ export class AskThisApp {
       }
     }
 
+    if (this.quitting || generation !== this.quickLookGeneration) return
     this.session?.dispose()
     const session = new QuerySession(
       {
@@ -203,30 +215,46 @@ export class AskThisApp {
       promptId: cfg.activePromptId
     }
 
-    await this.waitForLoad(win)
+    const loaded = await this.waitForLoad(win)
+    if (this.quitting || this.session !== session || win.isDestroyed() || !this.popup.isVisible()) return
+    if (!loaded) {
+      this.closePopup()
+      win.close()
+      return
+    }
     this.popup.send(IPC.Activate, payload)
     void session.start()
   }
 
-  private waitForLoad(win: Electron.BrowserWindow): Promise<void> {
-    if (!win.webContents.isLoading()) return Promise.resolve()
+  private waitForLoad(win: Electron.BrowserWindow): Promise<boolean> {
+    if (!win.webContents.isLoading()) return Promise.resolve(true)
     return new Promise((resolve) => {
       let settled = false
-      const finish = (): void => {
+      let timer: ReturnType<typeof setTimeout>
+      const finish = (loaded: boolean): void => {
         if (settled) return
         settled = true
-        win.webContents.removeListener('did-finish-load', finish)
-        win.webContents.removeListener('did-fail-load', finish)
-        resolve()
+        win.webContents.removeListener('did-finish-load', success)
+        win.webContents.removeListener('did-fail-load', fail)
+        win.removeListener('closed', closed)
+        clearTimeout(timer)
+        resolve(loaded)
       }
-      win.webContents.once('did-finish-load', finish)
-      win.webContents.once('did-fail-load', finish)
+      const success = (): void => finish(true)
+      const fail = (_event: Electron.Event, _code: number, _description: string, _url: string, isMainFrame: boolean): void => {
+        if (isMainFrame) finish(false)
+      }
+      const closed = (): void => finish(false)
+      win.webContents.once('did-finish-load', success)
+      win.webContents.on('did-fail-load', fail)
+      win.once('closed', closed)
       // safety net: never hang forever on a broken load
-      setTimeout(finish, 5000)
+      timer = setTimeout(() => finish(false), 5000)
     })
   }
 
   private closePopup(): void {
+    this.quickLookGeneration++
     this.session?.dispose()
     this.session = null
     this.popup.hide()
@@ -327,9 +355,9 @@ export class AskThisApp {
   private enableEscapeGuard(reason = ''): void {
     if (this.escapeGuardActive) return
     this.escapeGuardActive = registerEscapeGuard(() => {
-      // Focus may change between monitor ticks; let the renderer handle IME Esc.
-      if (this.popup.browserWindow?.isFocused()) return
-      this.closePopup()
+      // Focus, pinning and pointer position may change between monitor ticks.
+      this.evaluateEscGuard()
+      if (this.escapeGuardActive) this.closePopup()
     })
     console.log(`[esc] guard on: ${this.escapeGuardActive} — ${reason}`)
   }
@@ -368,12 +396,15 @@ export class AskThisApp {
   private setupIpc(): void {
     /* config */
     ipcMain.handle(IPC.ConfigGet, (e) => {
-      if (!this.guardSender(e)) return this.store.getPublic()
+      if (!this.guardSender(e)) return
+      // Settings may open before the deferred keychain read. Its first snapshot
+      // determines whether to show provider onboarding.
+      if (isTrustedRendererUrl(e.senderFrame!.url, 'settings')) this.store.initSecrets()
       return this.store.getPublic()
     })
 
     ipcMain.handle(IPC.ConfigPatch, (e, patch: ConfigPatch) => {
-      if (!this.guardSender(e, 'settings')) return this.store.getPublic()
+      if (!this.guardSender(e, 'settings')) return
       const safe = sanitizePatch(patch)
       // secrets may only reference providers that actually exist
       if (safe.secrets) {
@@ -438,7 +469,7 @@ export class AskThisApp {
 
     /* popup flow */
     ipcMain.handle(IPC.PopupQuickSwitch, (e, rawPayload: unknown) => {
-      if (!this.guardSender(e, 'popup')) return this.store.getPublic()
+      if (!this.guardSender(e, 'popup')) return
       const payload =
         rawPayload && typeof rawPayload === 'object' ? (rawPayload as Record<string, unknown>) : {}
       const nextPatch: ConfigPatch = {}
@@ -501,9 +532,9 @@ export class AskThisApp {
       if (!this.guardSender(e, 'popup')) return
       this.session?.stop()
     })
-    ipcMain.on(IPC.PopupCopy, (e, text: unknown) => {
-      if (!this.guardSender(e, 'popup')) return
-      if (typeof text === 'string') void clipboard.writeText(text).catch(() => {})
+    ipcMain.handle(IPC.PopupCopy, (e, text: unknown) => {
+      if (!this.guardSender(e, 'popup') || typeof text !== 'string') throw new Error('Invalid copy request')
+      return clipboard.writeText(text)
     })
     ipcMain.on(IPC.PopupClose, (e) => {
       if (!this.guardSender(e, 'popup')) return

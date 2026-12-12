@@ -13,6 +13,7 @@ const IMPORTABLE_KEYS = [
   'hideOnBlur',
   'windowWidth',
   'maxWindowHeight',
+  'popupFontSize',
   'providers',
   'activeProviderId',
   'activeModelId',
@@ -44,9 +45,10 @@ export function GeneralSection(): React.JSX.Element {
   const exportConfig = (): void => {
     const clean = {
       ...config,
-      providers: config.providers.map(({ hasKey: _h, keyHint: _k, ...rest }) => rest)
+      providers: config.providers.map(({ hasKey: _h, keyHint: _k, customHeaders: _headers, ...rest }) => rest)
     } as Record<string, unknown>
     delete clean.security
+    delete clean.allowPlaintextSecrets
     const blob = new Blob([JSON.stringify(clean, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')

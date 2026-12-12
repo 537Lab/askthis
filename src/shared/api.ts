@@ -28,7 +28,7 @@ export interface PopupApi {
     followUp(text: string): void
     regenerate(): void
     stop(): void
-    copy(text: string): void
+    copy(text: string): Promise<void>
     close(): void
     resize(height: number): void
     setPinned(pinned: boolean): void
@@ -67,6 +67,7 @@ export interface SettingsApi {
   }
   history: {
     list(limit?: number): Promise<HistoryEntry[]>
+    onChanged(cb: () => void): () => void
     reopen(id: string): Promise<boolean>
     delete(id: string): Promise<void>
     clear(): Promise<void>

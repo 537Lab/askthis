@@ -4,14 +4,15 @@ const vm = require('node:vm')
 const ts = require('typescript')
 
 // Exercise the real TypeScript modules; replace only OS/Electron boundaries.
-exports.loadSource = function loadSource(entry, mocks = {}, globals = {}) {
+exports.loadSource = function loadSource(entry, mocks = {}, globals = {}, expose = []) {
   const root = path.resolve(__dirname, '../..')
   const cache = new Map()
   function load(filename) {
     if (cache.has(filename)) return cache.get(filename).exports
     const module = { exports: {} }
     cache.set(filename, module)
-    const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+    const extra = filename === path.join(root, entry) && expose.length ? '\nexport { ' + expose.join(', ') + ' }' : ''
+    const code = ts.transpileModule(fs.readFileSync(filename, 'utf8') + extra, {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true }
     }).outputText
     const localRequire = (id) => {

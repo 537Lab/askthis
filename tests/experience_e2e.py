@@ -171,10 +171,10 @@ def main():
         capture('follow-up')
         e2e.check('request retains actual first answer as conversation context', len(ExperienceHandler.requests) == 2 and any(m['role'] == 'assistant' for m in ExperienceHandler.requests[-1]['messages']))
         if not args.baseline:
-            click('.turn:last-of-type button[aria-label=复制结果]')
+            click('.turn:last-of-type button[aria-label=复制]')
             e2e.check('native contextual copy preserves the conversation', '渐进披露' in subprocess.check_output(['pbpaste'], text=True) and bool(popup_frame()))
             request_count = len(ExperienceHandler.requests)
-            click('.turn:last-of-type button[aria-label=重新生成]')
+            click('.turn:last-of-type button[aria-label=重试]')
             wait_for(lambda: len(ExperienceHandler.requests) > request_count)
             e2e.check('native regenerate replaces rather than adds a turn', bool(done()) and cdp.ev('document.querySelectorAll(".turn").length') == 2)
             click('.composer__input')

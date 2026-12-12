@@ -228,6 +228,9 @@ export interface HistoryEntry {
   model: string
   sessionId?: string
   turns?: HistoryTurn[]
+  /** User messages as sent, including the original first-turn template. */
+  userContents?: string[]
+  startsWithFollowUp?: boolean
   promptId?: string
   promptName?: string
 }

@@ -15,7 +15,7 @@ export function AboutSection(): React.JSX.Element {
     void window.api.app.platformInfo().then(setInfo)
   }, [])
 
-  const copyDiagnostics = (): void => {
+  const copyDiagnostics = async (): Promise<void> => {
     const activeProvider = config?.providers.find((p) => p.id === config.activeProviderId)
     const lines = [
       `AskThis: ${info?.appVersion ?? 'unknown'}`,
@@ -27,9 +27,14 @@ export function AboutSection(): React.JSX.Element {
       `Provider: ${activeProvider ? `${activeProvider.name} (${activeProvider.kind})` : 'none'}`,
       `Model: ${config?.activeModelId || 'none'} (reasoning=${config?.reasoningLevel ?? 'unknown'})`
     ]
-    void navigator.clipboard?.writeText(lines.join('\n')).catch(() => {})
-    setCopied(true)
-    window.setTimeout(() => setCopied(false), 1600)
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'))
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1600)
+    } catch (err) {
+      setCopied(false)
+      console.warn('[settings] failed to copy diagnostics:', err)
+    }
   }
 
   return (

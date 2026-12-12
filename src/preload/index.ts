@@ -49,7 +49,7 @@ const popupApi: PopupApi = {
     followUp: (text: string) => ipcRenderer.send(IPC.QueryFollowUp, text),
     regenerate: () => ipcRenderer.send(IPC.QueryRegenerate),
     stop: () => ipcRenderer.send(IPC.QueryStop),
-    copy: (text: string) => ipcRenderer.send(IPC.PopupCopy, text),
+    copy: (text: string) => ipcRenderer.invoke(IPC.PopupCopy, text),
     close: () => ipcRenderer.send(IPC.PopupClose),
     resize: (height: number) => ipcRenderer.send(IPC.PopupResize, height),
     setPinned: (pinned: boolean) => ipcRenderer.send(IPC.PopupSetPinned, pinned),
@@ -75,6 +75,7 @@ const settingsApi: SettingsApi = {
   },
   history: {
     list: (limit?: number): Promise<HistoryEntry[]> => ipcRenderer.invoke(IPC.HistoryList, limit),
+    onChanged: (cb) => subscribe<void>(IPC.HistoryChanged, cb),
     reopen: (id: string): Promise<boolean> => ipcRenderer.invoke(IPC.HistoryReopen, id),
     delete: (id: string): Promise<void> => ipcRenderer.invoke(IPC.HistoryDelete, id),
     clear: (): Promise<void> => ipcRenderer.invoke(IPC.HistoryClear)

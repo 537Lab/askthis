@@ -60,6 +60,7 @@ export async function testProvider(
   timeoutSec = 20
 ): Promise<TestResult> {
   const started = Date.now()
+  const signal = combineSignals(undefined, timeoutSec)
   try {
     if (provider.kind === 'anthropic') {
       const res = await postJson(
@@ -70,10 +71,12 @@ export async function testProvider(
           max_tokens: 64,
           messages: [{ role: 'user', content: 'Say "ok" in one word.' }]
         },
-        combineSignals(undefined, timeoutSec)
+        signal
       )
       const json = (await res.json()) as any
-      const blocks: any[] = Array.isArray(json.content) ? json.content : []
+      if (json?.error) throw new AIError(String(json.error.message ?? 'API error'))
+      if (!Array.isArray(json?.content)) throw new AIError('Invalid model response')
+      const blocks: any[] = json.content
       const textBlock = blocks.find((b) => b?.type === 'text' && typeof b.text === 'string' && b.text)
       const thinkingBlock = blocks.find(
         (b) => b?.type === 'thinking' && typeof b.thinking === 'string' && b.thinking
@@ -92,12 +95,15 @@ export async function testProvider(
       openaiUrl(provider.baseUrl, 'chat/completions'),
       openaiHeaders(provider, apiKey),
       body,
-      combineSignals(undefined, timeoutSec)
+      signal
     )
     const json = (await res.json()) as any
-    const msg = json.choices?.[0]?.message
+    if (json?.error) throw new AIError(String(json.error.message ?? 'API error'))
+    const msg = json?.choices?.[0]?.message
+    if (!msg || typeof msg !== 'object' || Array.isArray(msg)) throw new AIError('Invalid model response')
     const sample: string =
       msg?.content || msg?.reasoning_content || msg?.reasoning || msg?.reasoning_text || ''
+    if (typeof sample !== 'string') throw new AIError('Invalid model response')
     return {
       ok: true,
       message: 'OK',
@@ -105,7 +111,7 @@ export async function testProvider(
       sample: sample.slice(0, 80)
     }
   } catch (err) {
-    return { ok: false, message: errorMessage(err), latencyMs: Date.now() - started }
+    return { ok: false, message: errorMessage(signal.aborted ? toNetworkError(err, signal) : err), latencyMs: Date.now() - started }
   }
 }
 
@@ -114,6 +120,7 @@ export async function fetchModels(
   apiKey: string | undefined,
   timeoutSec = 20
 ): Promise<FetchModelsResult> {
+  const signal = combineSignals(undefined, timeoutSec)
   try {
     const url =
       provider.kind === 'anthropic'
@@ -123,18 +130,20 @@ export async function fetchModels(
     const res = await net.fetch(url, {
       method: 'GET',
       headers,
-      signal: combineSignals(undefined, timeoutSec)
+      signal
     })
     if (!res.ok) {
-      const detail = await safeReadText(res)
+      const detail = await safeReadText(res, signal)
       throw new AIError(`HTTP ${res.status}`, detail)
     }
     const json = (await res.json()) as any
-    const list: any[] = Array.isArray(json.data)
+    if (json?.error) throw new AIError(String(json.error.message ?? 'API error'))
+    const list: any[] | undefined = Array.isArray(json?.data)
       ? json.data
-      : Array.isArray(json.models)
+      : Array.isArray(json?.models)
         ? json.models
-        : []
+        : undefined
+    if (!list) throw new AIError('Invalid model list response')
     const byId = new Map<string, ModelInfo>()
     for (const m of list) {
       const id = typeof m?.id === 'string' ? m.id : typeof m?.name === 'string' ? m.name : null
@@ -150,7 +159,7 @@ export async function fetchModels(
     const models: ModelInfo[] = Array.from(byId.values()).sort((a, b) => a.id.localeCompare(b.id))
     return { ok: true, models }
   } catch (err) {
-    return { ok: false, models: [], message: errorMessage(err) }
+    return { ok: false, models: [], message: errorMessage(signal.aborted ? toNetworkError(err, signal) : err) }
   }
 }
 
@@ -182,23 +191,26 @@ async function streamOpenAICompatible(opts: StreamOptions, signal: AbortSignal):
   let receivedAny = false
 
   try {
-    for await (const line of readSSE(res)) {
-      if (!line.startsWith('data:')) continue
-      const payload = line.slice(5).trim()
+    for await (const data of readSSE(res, signal)) {
+      signal.throwIfAborted()
+      const payload = data.trim()
       if (!payload) continue
       if (payload === '[DONE]') {
         sawStopMarker = true
-        continue
+        break
       }
       let json: any
       try {
         json = JSON.parse(payload)
       } catch {
-        continue
+        throw new AIError('Invalid streaming response: malformed JSON')
+      }
+      if (!json || typeof json !== 'object' || Array.isArray(json)) {
+        throw new AIError('Invalid streaming response: expected an object')
       }
       if (json.error) {
         const errMsg = String(json.error.message ?? 'API error')
-        const classified = classifyAIError(undefined, errMsg, provider.baseUrl)
+        const classified = classifyAIError(undefined, errMsg, provider.baseUrl, json.error.code ?? json.error.type)
         throw new AIError(
           errMsg,
           JSON.stringify(json.error).slice(0, 500),
@@ -214,6 +226,7 @@ async function streamOpenAICompatible(opts: StreamOptions, signal: AbortSignal):
         if (typeof rc === 'string' && rc) {
           receivedAny = true
           opts.onDelta('reasoning', rc)
+          signal.throwIfAborted()
         }
         const content = delta.content
         if (typeof content === 'string' && content) {
@@ -226,9 +239,12 @@ async function streamOpenAICompatible(opts: StreamOptions, signal: AbortSignal):
     }
   } catch (err) {
     if (err instanceof AIError) throw err
-    throw toNetworkError(err, signal)
+    throw toNetworkError(err, signal, provider.baseUrl)
   }
 
+  if (!sawStopMarker && !receivedAny) {
+    throw new AIError('Stream ended before a response was received', undefined, undefined, 'NETWORK_ERROR', true)
+  }
   return { usage, incomplete: !sawStopMarker && receivedAny }
 }
 
@@ -268,15 +284,18 @@ async function streamAnthropic(opts: StreamOptions, signal: AbortSignal): Promis
   let receivedAny = false
 
   try {
-    for await (const line of readSSE(res)) {
-      if (!line.startsWith('data:')) continue
-      const payload = line.slice(5).trim()
+    for await (const data of readSSE(res, signal)) {
+      signal.throwIfAborted()
+      const payload = data.trim()
       if (!payload) continue
       let json: any
       try {
         json = JSON.parse(payload)
       } catch {
-        continue
+        throw new AIError('Invalid streaming response: malformed JSON')
+      }
+      if (!json || typeof json !== 'object' || Array.isArray(json)) {
+        throw new AIError('Invalid streaming response: expected an object')
       }
       switch (json.type) {
         case 'message_start': {
@@ -288,10 +307,10 @@ async function streamAnthropic(opts: StreamOptions, signal: AbortSignal): Promis
         }
         case 'content_block_delta': {
           const d = json.delta
-          if (d?.type === 'text_delta' && typeof d.text === 'string') {
+          if (d?.type === 'text_delta' && typeof d.text === 'string' && d.text) {
             receivedAny = true
             opts.onDelta('text', d.text)
-          } else if (d?.type === 'thinking_delta' && typeof d.thinking === 'string') {
+          } else if (d?.type === 'thinking_delta' && typeof d.thinking === 'string' && d.thinking) {
             receivedAny = true
             opts.onDelta('reasoning', d.thinking)
           }
@@ -305,13 +324,13 @@ async function streamAnthropic(opts: StreamOptions, signal: AbortSignal): Promis
         }
         case 'message_stop':
           sawStopMarker = true
-          break
+          return { usage, incomplete: false }
         case 'error': {
           const errMsg = String(json.error?.message ?? 'API error')
-          const classified = classifyAIError(undefined, errMsg, provider.baseUrl)
+          const classified = classifyAIError(undefined, errMsg, provider.baseUrl, json.error?.type ?? json.error?.code)
           throw new AIError(
             errMsg,
-            JSON.stringify(json.error).slice(0, 500),
+            JSON.stringify(json.error ?? {}).slice(0, 500),
             undefined,
             classified.code || undefined,
             classified.retryable
@@ -321,9 +340,12 @@ async function streamAnthropic(opts: StreamOptions, signal: AbortSignal): Promis
     }
   } catch (err) {
     if (err instanceof AIError) throw err
-    throw toNetworkError(err, signal)
+    throw toNetworkError(err, signal, provider.baseUrl)
   }
 
+  if (!sawStopMarker && !receivedAny) {
+    throw new AIError('Stream ended before a response was received', undefined, undefined, 'NETWORK_ERROR', true)
+  }
   return { usage, incomplete: !sawStopMarker && receivedAny }
 }
 
@@ -347,15 +369,17 @@ async function requestStream(
     throw toNetworkError(err, signal, url)
   }
   if (!res.ok) {
-    const detail = await safeReadText(res)
+    const detail = await safeReadText(res, signal)
+    let apiCode: string | undefined
     let message = `HTTP ${res.status}`
     try {
       const parsed = JSON.parse(detail)
       message = String(parsed?.error?.message ?? parsed?.message ?? message).slice(0, 300)
+      apiCode = parsed?.error?.code ?? parsed?.error?.type
     } catch {
       /* keep the HTTP code */
     }
-    const classified = classifyAIError(res.status, message, url)
+    const classified = classifyAIError(res.status, message, url, apiCode)
     throw new AIError(message, detail.slice(0, 800), res.status, classified.code || undefined, classified.retryable)
   }
   if (!res.body) throw new AIError('Empty response body')
@@ -380,15 +404,17 @@ async function postJson(
     throw toNetworkError(err, signal, url)
   }
   if (!res.ok) {
-    const detail = await safeReadText(res)
+    const detail = await safeReadText(res, signal)
+    let apiCode: string | undefined
     let message = `HTTP ${res.status}`
     try {
       const parsed = JSON.parse(detail)
       message = String(parsed?.error?.message ?? parsed?.message ?? message).slice(0, 300)
+      apiCode = parsed?.error?.code ?? parsed?.error?.type
     } catch {
       /* keep the HTTP code */
     }
-    const classified = classifyAIError(res.status, message, url)
+    const classified = classifyAIError(res.status, message, url, apiCode)
     throw new AIError(message, detail.slice(0, 800), res.status, classified.code || undefined, classified.retryable)
   }
   return res
@@ -397,7 +423,7 @@ async function postJson(
 function toNetworkError(err: unknown, signal: AbortSignal, baseUrl = ''): Error {
   if (signal.aborted) {
     const reason = (signal.reason ?? err) as any
-    if (reason?.name === 'TimeoutError') return new AIError('request timed out')
+    if (reason?.name === 'TimeoutError') return new AIError('request timed out', undefined, undefined, 'TIMEOUT', false)
     const e = new Error('aborted')
     e.name = 'AbortError'
     return e
@@ -409,29 +435,49 @@ function toNetworkError(err: unknown, signal: AbortSignal, baseUrl = ''): Error 
 
 /** Merge a user abort signal with a timeout into one signal. */
 function combineSignals(user: AbortSignal | undefined, timeoutSec: number): AbortSignal {
-  const timeout = AbortSignal.timeout(Math.max(1, timeoutSec) * 1000)
+  const timeout = AbortSignal.timeout(Math.ceil(Math.max(1, timeoutSec) * 1000))
   return user ? AbortSignal.any([user, timeout]) : timeout
 }
 
-/** Yields raw SSE lines (`data: ...`) from a streaming response. */
-async function* readSSE(res: Response): AsyncGenerator<string> {
+/** Yields complete SSE data events, joining multiple data fields with a newline. */
+async function* readSSE(res: Response, signal: AbortSignal): AsyncGenerator<string> {
   const reader = res.body!.getReader()
   const decoder = new TextDecoder()
   let buf = ''
+  let data: string[] = []
+  let skipLF = false
   try {
     while (true) {
+      signal.throwIfAborted()
       const { done, value } = await reader.read()
+      signal.throwIfAborted()
       if (done) break
       buf += decoder.decode(value, { stream: true })
+      if (skipLF && buf) {
+        if (buf.startsWith('\n')) buf = buf.slice(1)
+        skipLF = false
+      }
       let idx: number
-      while ((idx = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, idx).replace(/\r$/, '')
+      while ((idx = buf.search(/[\r\n]/)) >= 0) {
+        signal.throwIfAborted()
+        const line = buf.slice(0, idx)
+        const cr = buf[idx] === '\r'
         buf = buf.slice(idx + 1)
-        if (line.trim()) yield line
+        if (cr) {
+          if (buf.startsWith('\n')) buf = buf.slice(1)
+          else if (!buf) skipLF = true
+        }
+        if (line === '') {
+          if (data.length) {
+            const event = data.join('\n')
+            data = []
+            yield event
+          }
+        } else if (line === 'data' || line.startsWith('data:')) {
+          data.push(line.slice(5).replace(/^ /, ''))
+        }
       }
     }
-    buf += decoder.decode()
-    if (buf.trim()) yield buf.trim()
   } finally {
     try {
       await reader.cancel()
@@ -453,14 +499,13 @@ function trimBase(baseUrl: string): string {
 }
 
 function openaiUrl(baseUrl: string, path: string): string {
-  const base = trimBase(baseUrl)
-  if (base.endsWith(`/${path}`)) return base
+  const base = trimBase(baseUrl).replace(/\/(?:chat\/completions|models)$/, '')
   return `${base}/${path}`
 }
 
 function anthropicUrl(baseUrl: string, path: string): string {
   const base = trimBase(baseUrl)
-  if (base.endsWith(`/${path}`)) return base
+  if (/\/(?:messages|models)$/.test(base)) return base.replace(/(?:messages|models)$/, path)
   if (/\/v\d+$/.test(base)) return `${base}/${path}`
   return `${base}/v1/${path}`
 }
@@ -499,7 +544,7 @@ function anthropicHeaders(provider: ProviderConfig, apiKey: string | undefined):
 function maxTokensField(provider: ProviderConfig, maxTokens: number): Record<string, number> {
   // Official OpenAI requires max_completion_tokens for its newer models;
   // the rest of the ecosystem still speaks max_tokens.
-  if (provider.kind === 'openai-compatible' && /api\.openai\.com/i.test(provider.baseUrl)) {
+  if (provider.kind === 'openai-compatible' && hostOf(provider.baseUrl) === 'api.openai.com') {
     return { max_completion_tokens: maxTokens }
   }
   return { max_tokens: maxTokens }
@@ -610,10 +655,11 @@ function isNonChatModel(id: string): boolean {
   return /embed|whisper|tts|dall-e|davinci|babbage|moderation|audio|realtime|image|transcribe|speech/i.test(id)
 }
 
-async function safeReadText(res: Response): Promise<string> {
+async function safeReadText(res: Response, signal: AbortSignal): Promise<string> {
   try {
     return await res.text()
-  } catch {
+  } catch (err) {
+    if (signal.aborted) throw toNetworkError(err, signal)
     return ''
   }
 }

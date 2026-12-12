@@ -103,11 +103,11 @@ def main():
         drag('top blank strip', 340, 16)
         drag('sidebar Settings title', 50, 50)
         # Navigation and forms remain normal clickable no-drag regions.
-        r = cdp.ev('(()=>{const r=document.querySelectorAll(".sidebar__item")[4].getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()')
+        r = cdp.ev('(()=>{const r=document.querySelector(".sidebar__item[data-tab=about]").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()')
         b = native('w.getBounds()')
         hs('hs.eventtap.leftClick({x=' + str(b['x'] + r['x']) + ',y=' + str(b['y'] + r['y']) + '});return "clicked"')
         e2e.check('native sidebar navigation remains clickable', bool(wait_for(lambda: cdp.ev('!!document.querySelector(".about__hero")'))))
-        cdp.ev('document.querySelectorAll(".sidebar__item")[0].click()')
+        cdp.ev('document.querySelector(".sidebar__item[data-tab=general]").click()')
         wait_for(lambda: cdp.ev('!!document.querySelector("select")'))
         e2e.check('form controls are outside the drag regions', cdp.ev('Array.from(document.querySelectorAll("button,input,select,textarea")).every(e=>{for(let p=e;p;p=p.parentElement){if(getComputedStyle(p).webkitAppRegion==="drag")return false}return true})') is True)
         dragbar = cdp.ev('(()=>{const e=document.querySelector(".settings-dragbar");if(!e)return null;const r=e.getBoundingClientRect();return {height:r.height,width:r.width,region:getComputedStyle(e).webkitAppRegion,hidden:e.getAttribute("aria-hidden")}})()')

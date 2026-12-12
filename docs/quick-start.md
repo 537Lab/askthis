@@ -14,11 +14,11 @@ Since v0.1.4, the default automatic mode opens an empty input with no selection 
 
 AskThis is free and open source, but does not include cloud model credits. You need your own API key or a running local model service. **There is no built-in ChatGPT / Codex subscription sign-in; a ChatGPT Plus / Pro or other web-chat subscription cannot be used as an API key.** Check the provider's API platform for credits and billing.
 
-### What is different in v0.1.5?
+### Turn selected conversations into notes
 
-The follow-up composer stays single-line without a draft and grows for multiline input. Source text wraps naturally without a decorative box. Draft your next question while an answer streams, use `Shift+Enter` for a new line, and send with `Enter` / Send after completion or stopping. Copy controls belong to each answer, and **copying keeps the card open**. Scrolling up preserves your reading position; **Back to latest** resumes following. The new “Dialogue a” identity is consistent across app and tray, with Mac fixes for hidden IME candidates and Settings dragging.
+In **Settings → History**, search for a topic, click **Select**, check conversations, then click **Export selected**. The Markdown file includes follow-ups. Changing the search resets your selection. To export every match, leave selection mode and click **Export Markdown**.
 
-This guide covers v0.1.5; check Releases for the available download version. See the [bilingual release notes](releases/v0.1.5.md) for changes and verification limits.
+New answers appear while History is open. Clearing app history leaves exported files intact. Review questions and answers before sharing.
 
 ## 2. Download & install
 
@@ -51,7 +51,7 @@ This removes the download quarantine flag from the specified AskThis app. It is 
 
 Download the appropriate `.AppImage` or `.deb`. Linux builds have not been tested on real hardware. X11 selection capture needs `xdotool`; on Wayland, use manual input / paste. Global shortcut support depends on the desktop environment.
 
-> **Platform status:** macOS is the primary validation platform. Earlier Windows releases had install, launch and shortcut checks, but **v0.1.4–v0.1.5 interactions still need Windows hardware re-testing**. Linux has not been tested on real hardware. This round's separate packaged Mac candidate-window checks cover system Pinyin / Shuangpin, not all third-party IMEs. A package being available does not mean every feature has been verified on that platform.
+> **Platform status:** macOS is the primary validation platform. Earlier Windows releases had install, launch and shortcut checks, but **v0.4.0 interactions still need Windows hardware re-testing**. Linux has not been tested on real hardware. This round's separate packaged Mac candidate-window checks cover system Pinyin / Shuangpin, not all third-party IMEs. A package being available does not mean every feature has been verified on that platform.
 
 ## 3. Connect an AI service
 
@@ -103,7 +103,7 @@ After drafting, press `Enter` or use Send on the right:
 3. If macOS asks for **Accessibility** access, follow the prompt to System Settings → Privacy & Security → Accessibility, add and enable AskThis, then restart the app and select the text again.
 4. If the source app does not expose a readable selection, copy manually, open the card and paste.
 
-This v0.1.5 example shows the source and answer hierarchy. All screenshots show the actual macOS app UI from the current packaged build. Answers come from a local SSE demo service, and header model names are demo labels—not model-performance claims or Windows / Linux validation. A clipboard source label is an example, not automatic submission of old clipboard text by default.
+This v0.1.5 example shows the source and answer hierarchy. All screenshots show the actual macOS app UI from the v0.1.5 packaged build. Answers come from a local SSE demo service, and header model names are demo labels—not model-performance claims or Windows / Linux validation. A clipboard source label is an example, not automatic submission of old clipboard text by default.
 
 ![AskThis v0.1.5 light quick-look answer card](images/v0.1.5/lookup-light.png)
 

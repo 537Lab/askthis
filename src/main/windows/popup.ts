@@ -9,8 +9,12 @@ export class PopupWindow {
   private win: BrowserWindow | null = null
   private userMoved = false
   private pinned = false
-  /** 记录程序最近一次设定的窗口坐标与有效期，避免漏收 moved 事件导致计数器泄漏 */
-  private expectedOrigin: { x: number; y: number; until: number } | null = null
+  private shown = false
+  private contentHeight = 132
+  private heightLimit = 0
+  private heightStyle: Promise<string> | null = null
+  /** 原生移动通知可能延迟或重复；相同坐标不算用户拖拽。 */
+  private expectedOrigin: { x: number; y: number } | null = null
 
   constructor(
     private getConfig: () => AppConfig,
@@ -71,8 +75,25 @@ export class PopupWindow {
       win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
     }
 
+    const syncDisplay = (): void => this.syncConfig()
+    screen.on('display-removed', syncDisplay)
+    screen.on('display-metrics-changed', syncDisplay)
     win.on('closed', () => {
+      screen.removeListener('display-removed', syncDisplay)
+      screen.removeListener('display-metrics-changed', syncDisplay)
       this.win = null
+      this.shown = false
+      this.pinned = false
+      this.userMoved = false
+      this.expectedOrigin = null
+      this.contentHeight = 132
+      this.heightLimit = 0
+      this.heightStyle = null
+    })
+    win.webContents.on('did-finish-load', () => {
+      this.heightLimit = 0
+      this.heightStyle = null
+      this.syncConfig()
     })
 
     // Security: this window never navigates away from its own page.
@@ -89,17 +110,15 @@ export class PopupWindow {
       event.preventDefault()
     })
 
-    // 仅记录真实用户拖拽：若当前坐标与近期程序预期坐标一致，则判定为程序调整
+    // 原生可能重复通知程序移动；只有坐标偏离预期才记录为用户拖拽。
     win.on('moved', () => {
       if (!this.win || this.win.isDestroyed()) return
       const cur = this.win.getBounds()
       if (
         this.expectedOrigin &&
-        Date.now() <= this.expectedOrigin.until &&
         cur.x === this.expectedOrigin.x &&
         cur.y === this.expectedOrigin.y
       ) {
-        this.expectedOrigin = null
         return
       }
       this.expectedOrigin = null
@@ -108,7 +127,7 @@ export class PopupWindow {
 
     // 固定状态下忽略失焦自动隐藏，便于对照阅读与输入
     win.on('blur', () => {
-      if (this.getConfig().hideOnBlur && !this.pinned) this.onBlurHide()
+      if (this.shown && this.getConfig().hideOnBlur && !this.pinned) this.onBlurHide()
     })
 
     this.win = win
@@ -123,11 +142,39 @@ export class PopupWindow {
     return win
   }
 
-  /** setBounds wrapper that doesn't count as a user move. */
-  private applyBounds(bounds: Electron.Rectangle): void {
+  /** Keep both the native window and its scrollable card within the work area. */
+  private applyBounds(bounds: Electron.Rectangle, area: Electron.Rectangle): void {
     if (!this.win || this.win.isDestroyed()) return
-    this.expectedOrigin = { x: bounds.x, y: bounds.y, until: Date.now() + 250 }
-    this.win.setBounds(bounds)
+    const width = Math.min(bounds.width, Math.max(1, area.width - 24))
+    const heightLimit = Math.min(this.getConfig().maxWindowHeight || 560, Math.max(1, area.height - 16))
+    const height = Math.min(bounds.height, heightLimit)
+    const marginX = Math.min(12, Math.floor((area.width - width) / 2))
+    const marginY = Math.min(8, Math.floor((area.height - height) / 2))
+    const x = Math.max(area.x + marginX, Math.min(bounds.x, area.x + area.width - width - marginX))
+    const y = Math.max(area.y + marginY, Math.min(bounds.y, area.y + area.height - height - marginY))
+    void this.updateHeightLimit(heightLimit)
+    const current = this.win.getBounds()
+    if (x === current.x && y === current.y && width === current.width && height === current.height) return
+    this.expectedOrigin = { x, y }
+    this.win.setBounds({ x, y, width, height })
+  }
+
+  private async updateHeightLimit(limit: number): Promise<void> {
+    const win = this.win!
+    if (win.webContents.isLoadingMainFrame() || this.heightLimit === limit) return
+    this.heightLimit = limit
+    const previous = this.heightStyle
+    const next = win.webContents.insertCSS(`.popup-shell { max-height: ${limit}px !important; }`)
+    this.heightStyle = next
+    try {
+      await next
+      if (previous) {
+        const key = await previous
+        if (!win.isDestroyed()) await win.webContents.removeInsertedCSS(key)
+      }
+    } catch (err) {
+      if (!win.isDestroyed()) console.warn('[popup] work-area height style failed:', err)
+    }
   }
 
   /** 配置变更时同步窗口宽度与最大高度，并保持在屏幕工作区内 */
@@ -135,81 +182,50 @@ export class PopupWindow {
     if (!this.win || this.win.isDestroyed()) return
     const cfg = this.getConfig()
     const width = cfg.windowWidth || 480
-    const maxH = cfg.maxWindowHeight || 560
     const b = this.win.getBounds()
-    const height = Math.round(Math.min(Math.max(b.height, 96), maxH))
-    const display = screen.getDisplayNearestPoint({ x: b.x, y: b.y })
-    const area = display.workArea
-    let x = Math.min(b.x, area.x + area.width - width - 12)
-    let y = Math.min(b.y, area.y + area.height - height - 8)
-    x = Math.max(x, area.x + 12)
-    y = Math.max(y, area.y + 8)
-    if (x === b.x && y === b.y && width === b.width && height === b.height) return
-    this.applyBounds({ x, y, width, height })
+    const display = screen.getDisplayMatching(b)
+    this.applyBounds({ ...b, width, height: this.contentHeight }, display.workArea)
   }
 
   /** Position near the mouse, clamped to the display's work area. */
   position(): void {
-    if (!this.win) return
+    if (!this.win || this.win.isDestroyed()) return
     const cfg = this.getConfig()
     const width = cfg.windowWidth || 480
     const cursor = screen.getCursorScreenPoint()
     const display = screen.getDisplayNearestPoint(cursor)
     const area = display.workArea
-    const h = this.win.getBounds().height
-
-    let x = cursor.x + 16
-    let y = cursor.y + 20
-    x = Math.min(x, area.x + area.width - width - 12)
-    y = Math.min(y, area.y + area.height - h - 12)
-    x = Math.max(x, area.x + 12)
-    y = Math.max(y, area.y + 12)
-
-    // Keep the window fully on screen vertically as content grows.
-    this.applyBounds({ x, y, width, height: h })
+    this.applyBounds({ x: cursor.x + 16, y: cursor.y + 20, width, height: this.contentHeight }, area)
   }
 
   /** Show without stealing focus from the app the user is working in. */
   show(existingPosition: boolean): void {
-    if (!this.win) return
+    if (!this.win || this.win.isDestroyed()) return
+    this.pinned = false
     if (!existingPosition || !this.userMoved) this.position()
+    else this.syncConfig()
+    this.shown = true
     if (process.platform === 'darwin') {
       // Re-assert overlay behaviour before every reveal: macOS can reset the
       // window's collection behaviour after hide/show cycles or Space changes,
       // which silently breaks "show over fullscreen apps" until reapplied.
       this.win.setAlwaysOnTop(true, 'floating')
       this.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-      this.win.showInactive()
-      // Pull the window to the front of the current Space (incl. fullscreen
-      // Spaces) — without this, re-shown windows can stay behind.
-      this.win.moveTop()
-    } else {
-      this.win.show()
     }
+    this.win.showInactive()
+    this.win.moveTop()
   }
 
   setHeight(height: number): void {
-    if (!this.win) return
-    const cfg = this.getConfig()
-    const maxH = cfg.maxWindowHeight || 560
-    const h = Math.round(Math.min(Math.max(height, 96), maxH))
-    const b = this.win.getBounds()
-    if (b.height === h) return
-
-    // grow/shrink downward but keep the popup inside the display
-    const display = screen.getDisplayNearestPoint({ x: b.x, y: b.y })
-    const area = display.workArea
-    let y = b.y
-    if (y + h > area.y + area.height - 8) {
-      y = Math.max(area.y + 8, area.y + area.height - h - 8)
-    }
-    this.applyBounds({ x: b.x, y, width: b.width, height: h })
+    this.contentHeight = Math.round(Math.max(height, 96))
+    this.syncConfig()
   }
 
   hide(): void {
-    this.win?.hide()
+    this.shown = false
     this.userMoved = false
     this.pinned = false
+    this.win?.hide()
   }
 
   close(): void {

@@ -1,6 +1,85 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { loadSource } = require('./load-source.cjs')
+const React = require('react')
+
+function markdownHarness({ writeText = () => Promise.resolve(), onCopyCode } = {}) {
+  class Element {
+    constructor(tag, text = '') { this.tag = tag; this.textContent = text; this.children = []; this.attrs = {}; this.listeners = {}; this.className = ''; this.classList = { add() {} } }
+    append(...children) { for (const child of children) { child.parent = this; this.children.push(child) } }
+    prepend(child) { child.parent = this; this.children.unshift(child) }
+    remove() { this.parent.children = this.parent.children.filter((child) => child !== this) }
+    setAttribute(key, value) { this.attrs[key] = value }
+    removeAttribute(key) { delete this.attrs[key] }
+    addEventListener(type, callback) { this.listeners[type] = callback }
+    removeEventListener(type, callback) { if (this.listeners[type] === callback) delete this.listeners[type] }
+    querySelector(query) { return this.children.find((child) => query === 'code' ? child.tag === 'code' : child.className === query.slice(1)) }
+  }
+  const pre = new Element('pre'), code = new Element('code', 'const x = 1\n')
+  code.className = 'language-js'; pre.append(code)
+  const root = { querySelectorAll: () => [pre] }, effects = [], timers = new Map()
+  let timerId = 0
+  const { Markdown } = loadSource('src/renderer/src/shared/markdown.tsx', {
+    react: { ...React, useRef: (value) => ({ current: value }), useMemo: (fn) => fn(), useEffect: (fn) => effects.push(fn) },
+    dompurify: { __esModule: true, default: { sanitize: (html) => html } }
+  }, { document: { createElement: (tag) => new Element(tag) }, navigator: { clipboard: { writeText } }, window: {
+    setTimeout: (fn) => { timers.set(++timerId, fn); return timerId }, clearTimeout: (id) => timers.delete(id)
+  } })
+  const tree = Markdown({ text: '```js\nconst x = 1\n```', onCopyCode, copyLabel: 'Copy', copiedLabel: 'Copied' })
+  tree.props.ref.current = root
+  const setup = () => effects[0]()
+  const cleanup = setup()
+  const button = () => pre.querySelector('.at-code-bar').children[1]
+  const error = () => pre.querySelector('.at-code-bar').children[2].textContent
+  return { pre, timers, button, error, cleanup, setup, click: () => button().listeners.click({ stopPropagation() {} }) }
+}
+
+test('code copy waits for clipboard success and restores accessible label after timeout', async () => {
+  let resolve, copied
+  const h = markdownHarness({ writeText: (text) => { copied = text; return new Promise((done) => { resolve = done }) } })
+  const pending = h.click()
+  assert.equal(h.button().textContent, 'Copy')
+  assert.equal(h.timers.size, 0)
+  assert.equal(copied, 'const x = 1')
+  resolve(); await pending
+  assert.equal(h.button().textContent, 'Copied')
+  assert.equal(h.button().attrs['aria-label'], 'Copied')
+  for (const fn of h.timers.values()) fn()
+  assert.equal(h.button().attrs['aria-label'], 'Copy')
+})
+
+test('clipboard rejection and custom copy throw/rejection never claim success and allow retry', async () => {
+  for (const custom of [false, 'throw', 'reject']) {
+    let fail = true
+    const copy = () => {
+      if (!fail) return Promise.resolve()
+      if (custom === 'throw') throw new Error('denied')
+      return Promise.reject(new Error('denied'))
+    }
+    const h = markdownHarness(custom ? { onCopyCode: copy } : { writeText: copy })
+    await h.click()
+    assert.equal(h.button().textContent, 'Copy')
+    assert.equal(h.button().attrs['data-copied'], undefined)
+    assert.equal(h.error(), 'Error: denied')
+    assert.equal(h.timers.size, 0)
+    fail = false; await h.click()
+    assert.equal(h.button().textContent, 'Copied')
+    assert.equal(h.error(), '')
+  }
+})
+
+test('code toolbars survive effect cleanup/setup and late copy completion cannot update removed toolbar', async () => {
+  let resolve
+  const h = markdownHarness({ writeText: () => new Promise((done) => { resolve = done }) })
+  const oldButton = h.button(), pending = h.click()
+  h.cleanup()
+  assert.equal(h.pre.querySelector('.at-code-bar'), undefined)
+  resolve(); await pending
+  assert.equal(oldButton.textContent, 'Copy')
+  assert.equal(h.timers.size, 0)
+  h.setup()
+  assert.equal(h.button().textContent, 'Copy')
+})
 
 test('renderSafeMarkdown enforces strict DOMPurify allowlists and safe language-* class hook', () => {
   const hooks = new Map()

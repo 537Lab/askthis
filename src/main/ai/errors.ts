@@ -11,7 +11,8 @@ const LOCAL_HOST_RE = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i
 export function classifyAIError(
   status: number | undefined,
   rawMessage: string,
-  baseUrl: string
+  baseUrl: string,
+  apiCode?: string
 ): ClassifiedAIError {
   if (status === 401 || status === 403) {
     return { code: 'AUTH_FAILED', retryable: false }
@@ -22,10 +23,23 @@ export function classifyAIError(
   if (status === 404) {
     return { code: 'ENDPOINT_OR_MODEL_NOT_FOUND', retryable: false }
   }
+  if (apiCode === 'insufficient_quota') {
+    return { code: 'INSUFFICIENT_QUOTA', retryable: false }
+  }
   if (status === 429) {
     return { code: 'RATE_LIMITED', retryable: true }
   }
   if (status != null && status >= 500 && status <= 599) {
+    return { code: 'UPSTREAM_UNAVAILABLE', retryable: true }
+  }
+  if (status != null && status >= 400 && status <= 499) {
+    return { code: '', retryable: false }
+  }
+
+  if (apiCode === 'rate_limit_exceeded' || apiCode === 'rate_limit_error') {
+    return { code: 'RATE_LIMITED', retryable: true }
+  }
+  if (apiCode === 'overloaded_error' || apiCode === 'api_error' || apiCode === 'server_error') {
     return { code: 'UPSTREAM_UNAVAILABLE', retryable: true }
   }
 

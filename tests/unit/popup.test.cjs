@@ -3,30 +3,33 @@ const assert = require('node:assert/strict')
 const { loadSource } = require('./load-source.cjs')
 const React = require('react')
 
-function popupHarness({ needsPermission = true, draft = ' typed question ', turns = [], status = 'idle', question = '', config = null } = {}) {
-  const calls = [], effects = [], refs = [], timers = [], listeners = {}
-  const state = { config, needsPermission, question, turns, status, activationSeq: 1, addUserTurn: (text) => calls.push(['turn', text]) }
+function popupHarness({ needsPermission = true, draft = ' typed question ', turns = [], status = 'idle', question = '', config = null, model = '', writeText, quickSwitch } = {}) {
+  const calls = [], effects = [], refs = [], timers = [], listeners = {}, cells = []
+  let cursor = 0, refCursor = 0
+  const document = {}
+  const state = { config, model, setConfig: (next) => { state.config = next }, needsPermission, question, turns, status, activationSeq: 1, addUserTurn: (text) => calls.push(['turn', text]) }
   const usePopupStore = (select) => select ? select(state) : state
   usePopupStore.getState = () => state
   const empty = () => null
   const { App } = loadSource('src/renderer/src/popup/App.tsx', {
-    react: { ...React, useEffect: (effect) => effects.push(effect), useLayoutEffect: (effect) => effects.push(effect), useRef: (initial) => { const ref = { current: initial }; refs.push(ref); return ref }, useState: (initial) => [initial === '' ? draft : typeof initial === 'function' ? initial() : initial, () => {}] },
+    react: { ...React, useEffect: (effect) => effects.push(effect), useLayoutEffect: (effect) => effects.push(effect), useRef: (initial) => { const i = refCursor++; return refs[i] ??= { current: initial } }, useState: (initial) => { const i = cursor++; if (!(i in cells)) cells[i] = i === 0 && initial === '' ? draft : typeof initial === 'function' ? initial() : initial; return [cells[i], (value) => { cells[i] = typeof value === 'function' ? value(cells[i]) : value }] } },
     './state': { usePopupStore },
+    '@shared/i18n': { resolveLocale: () => 'en-US' },
     '../shared/ui': { useT: () => (key) => key, LocaleProvider: empty, Button: empty, IconButton: empty, Spinner: empty },
     '../shared/icons': { CloseIcon: empty, CopyIcon: empty, CheckIcon: empty, StopIcon: empty, LockIcon: empty, LogoIcon: empty, GearIcon: empty, RefreshIcon: empty, PinIcon: empty },
     '../shared/markdown': { Markdown: empty }
-  }, { navigator: { language: 'en-US' }, window: {
+  }, { document, navigator: { language: 'en-US' }, window: {
     api: {
       config: { get: () => Promise.resolve(config), onChanged: () => () => {} },
       app: { openSettings: () => calls.push(['openSettings']) },
       popup: {
-        copy: (text) => calls.push(['copy', text]),
+        copy: writeText ?? (async (text) => { calls.push(['copy', text]) }),
         regenerate: () => calls.push(['regenerate']),
         send: (text) => calls.push(['send', text]),
         close: () => calls.push(['close']),
         stop: () => calls.push(['stop']),
         setPinned: (pinned) => calls.push(['setPinned', pinned]),
-        quickSwitch: (patch) => { calls.push(['quickSwitch', patch]); return Promise.resolve(config) }
+        quickSwitch: quickSwitch ?? ((patch) => { calls.push(['quickSwitch', patch]); return Promise.resolve(config) })
       }
     },
     setTimeout: (callback) => { timers.push(callback); return timers.length }, clearTimeout: () => {},
@@ -35,7 +38,10 @@ function popupHarness({ needsPermission = true, draft = ' typed question ', turn
   const card = App().props.children.type
   effects.length = 0
   refs.length = 0
-  const tree = card()
+  cells.length = 0
+  cursor = 0; refCursor = 0
+  let tree = card()
+  const render = () => { cursor = 0; refCursor = 0; tree = card(); return tree }
   function find(element, predicate) {
     if (!element || typeof element !== 'object') return null
     if (predicate(element)) return element
@@ -45,7 +51,11 @@ function popupHarness({ needsPermission = true, draft = ' typed question ', turn
     }
     return null
   }
-  return { calls, effects, refs, timers, listeners, find: (predicate) => find(tree, predicate), inTree: find, input: find(tree, (el) => el.props?.className === 'composer__input') }
+  const mount = (element) => {
+    const stateStart = cursor, refStart = refCursor
+    return () => { cursor = stateStart; refCursor = refStart; return element.type(element.props) }
+  }
+  return { calls, effects, refs, timers, listeners, cells, state, render, mount, document, find: (predicate) => find(tree, predicate), inTree: find, input: find(tree, (el) => el.props?.className === 'composer__input') }
 }
 
 test('Enter ignores IME composition and whitespace-only input', () => {
@@ -63,7 +73,7 @@ test('Escape closes the card except during IME composition', () => {
   h.listeners.keydown({ key: 'Escape', isComposing: true })
   h.listeners.keydown({ key: 'Escape', keyCode: 229 })
   assert.equal(h.calls.length, 0)
-  h.listeners.keydown({ key: 'Escape' })
+  h.listeners.keydown({ key: 'Escape', preventDefault() {} })
   assert.deepEqual(h.calls, [['close']])
 })
 
@@ -118,13 +128,13 @@ test('composer offers an explicit send action and contextual stop while busy', (
   }
 })
 
-test('copy belongs to the answer and keeps the conversation open', () => {
+test('copy belongs to the answer and keeps the conversation open', async () => {
   const h = popupHarness({ turns: [{ q: 'first', a: 'answer', reasoning: '', error: null }], status: 'done' })
   const turn = h.find((el) => el.type?.name === 'TurnView')
   const rendered = turn.type(turn.props)
   const copy = h.inTree(rendered, (el) => el.props?.['aria-label'] === 'popup.copy')
   assert.ok(copy, 'answer has its own copy action')
-  copy.props.onClick()
+  await copy.props.onClick()
   h.timers.forEach((cb) => cb())
   assert.deepEqual(h.calls, [['copy', 'answer']])
 })
@@ -256,4 +266,159 @@ test('Cmd+P toggles pin and Cmd+1 switches prompt preset and requeries when idle
     ['quickSwitch', { promptId: 'p2', requery: true }],
     ['quickSwitch', { popupFontSize: 15 }]
   ])
+})
+
+test('composition lifecycle blocks Enter, send clicks and shortcuts even if the key event lacks IME flags', async () => {
+  const h = popupHarness()
+  h.effects.forEach((effect) => effect())
+  h.input.props.onCompositionStart()
+  h.input.props.onKeyDown({ key: 'Enter', nativeEvent: {}, preventDefault() { assert.fail('IME owns Enter') } })
+  h.find((el) => el.props?.['aria-label'] === 'popup.send').props.onClick()
+  await h.listeners.keydown({ key: 'Escape' })
+  await h.listeners.keydown({ key: 'p', ctrlKey: true })
+  assert.deepEqual(h.calls, [])
+  h.input.props.onCompositionEnd()
+  h.input.props.onKeyDown({ key: 'Enter', nativeEvent: {}, preventDefault() {} })
+  assert.deepEqual(h.calls, [['turn', 'typed question'], ['send', 'typed question']])
+})
+
+test('handled keys and AltGr combinations never run app shortcuts; held pin keys toggle once', async () => {
+  const h = popupHarness()
+  h.effects.forEach((effect) => effect())
+  await h.listeners.keydown({ key: 'p', ctrlKey: true, altKey: true })
+  await h.listeners.keydown({ key: 'Escape', defaultPrevented: true })
+  await h.listeners.keydown({ key: 'p', ctrlKey: true, preventDefault() {} })
+  await h.listeners.keydown({ key: 'p', ctrlKey: true, repeat: true, preventDefault() {} })
+  assert.deepEqual(h.calls, [['setPinned', true]])
+})
+
+test('switcher Escape returns focus, held Escape does not close popup, and delayed activation focus stays outside it', async () => {
+  const h = popupHarness({ config: { activeModelId: 'new', prompts: [] }, model: 'old' })
+  h.effects.forEach((effect) => effect())
+  const button = h.find((el) => el.props?.['aria-expanded'] === false)
+  assert.equal(button.props.title, 'new')
+  button.props.ref.current = { focus: () => h.calls.push(['switcher-focus']) }
+  h.input.props.ref.current = { focus: () => h.calls.push(['input-focus']) }
+  button.props.onClick()
+  h.render()
+  h.timers.forEach((callback) => callback())
+  assert.deepEqual(h.calls, [])
+  await h.listeners.keydown({ key: 'Escape', preventDefault() {} })
+  h.render()
+  await h.listeners.keydown({ key: 'Escape', repeat: true, preventDefault() {} })
+  assert.deepEqual(h.calls, [['switcher-focus']])
+  await h.listeners.keydown({ key: 'Escape', preventDefault() {} })
+  assert.deepEqual(h.calls.at(-1), ['close'])
+})
+
+test('switcher focuses its first control, traps Tab, and restores trigger after successful selection', async () => {
+  const h = popupHarness({ config: { activeModelId: 'm', providers: [], prompts: [{ id: 'p', name: 'P' }] } })
+  const button = h.find((el) => el.props?.['aria-expanded'] === false)
+  button.props.ref.current = { focus: () => h.calls.push(['trigger-focus']) }
+  button.props.onClick()
+  h.render()
+  const element = h.find((el) => el.type?.name === 'QuickSwitcher')
+  const render = h.mount(element)
+  const effectStart = h.effects.length
+  const tree = render()
+  const dialog = h.inTree(tree, (el) => el.props?.role === 'dialog')
+  const first = { focus: () => h.calls.push(['first']) }, last = { focus: () => h.calls.push(['last']) }
+  dialog.props.ref.current = { querySelector: () => first }
+  h.effects[effectStart]()
+  // Use a VM-independent event object to exercise both wrap directions.
+  const controls = [first, last]
+  // The test harness exposes the document used by the real component below.
+  h.document.activeElement = first
+  dialog.props.onKeyDown({ key: 'Tab', shiftKey: true, currentTarget: { querySelectorAll: () => controls }, preventDefault() {} })
+  h.document.activeElement = last
+  dialog.props.onKeyDown({ key: 'Tab', currentTarget: { querySelectorAll: () => controls }, preventDefault() {} })
+  assert.deepEqual(h.calls, [['first'], ['last'], ['first']])
+  await h.inTree(tree, (el) => el.type === 'button' && el.props?.className?.startsWith('switcher__chip')).props.onClick()
+  assert.deepEqual(h.calls.at(-1), ['trigger-focus'])
+})
+
+test('answer and markdown copying wait for success, expose rejection, and allow retry', async () => {
+  let reject = true, resolveCopy
+  const h = popupHarness({ turns: [{ q: 'q', a: 'answer' }], status: 'done', writeText: () => reject ? Promise.reject(new Error('clipboard denied')) : new Promise((resolve) => { resolveCopy = resolve }) })
+  const render = h.mount(h.find((el) => el.type?.name === 'TurnView'))
+  let tree = render()
+  const findCopy = (label) => h.inTree(tree, (el) => el.props?.['aria-label'] === label)
+  await findCopy('popup.copy').props.onClick()
+  tree = render()
+  assert.equal(h.inTree(tree, (el) => el.props?.role === 'alert').props.children, 'Error: clipboard denied')
+  assert.equal(findCopy('popup.copy').props.children[1].props.children, 'popup.copy')
+  reject = false
+  const pending = findCopy('popup.copyMarkdown').props.onClick()
+  tree = render()
+  assert.equal(findCopy('popup.copyMarkdown').props.children[1].props.children, 'popup.copyMarkdown')
+  resolveCopy(); await pending
+  tree = render()
+  assert.equal(findCopy('popup.copyMarkdown').props.children[1].props.children, 'popup.markdownCopied')
+  assert.equal(h.inTree(tree, (el) => el.props?.role === 'alert'), null)
+})
+
+test('copy shortcut reports clipboard rejection', async () => {
+  const h = popupHarness({ turns: [{ q: 'q', a: 'answer' }], status: 'done', writeText: () => Promise.reject(new Error('denied')) })
+  h.effects.forEach((effect) => effect())
+  await h.listeners.keydown({ key: 'c', ctrlKey: true, shiftKey: true, preventDefault() {} })
+  h.render()
+  assert.equal(h.find((el) => el.props?.role === 'alert').props.children, 'Error: denied')
+})
+
+test('failed prompt switch keeps dialog open with an error and succeeds on retry', async () => {
+  let fail = true
+  const config = { activeModelId: 'm', prompts: [{ id: 'p', name: 'P' }], providers: [] }
+  const h = popupHarness({ config, quickSwitch: () => fail ? Promise.reject(new Error('switch failed')) : Promise.resolve(config) })
+  const button = h.find((el) => el.props?.['aria-expanded'] === false)
+  button.props.ref.current = { focus: () => h.calls.push(['focus']) }
+  button.props.onClick(); h.render()
+  const render = h.mount(h.find((el) => el.type?.name === 'QuickSwitcher'))
+  let tree = render()
+  await h.inTree(tree, (el) => el.type === 'button' && el.props.className.startsWith('switcher__chip')).props.onClick()
+  tree = render()
+  assert.equal(h.inTree(tree, (el) => el.props?.role === 'alert').props.children, 'Error: switch failed')
+  assert.deepEqual(h.calls, [])
+  fail = false
+  await h.inTree(tree, (el) => el.type === 'button' && el.props.className.startsWith('switcher__chip')).props.onClick()
+  assert.deepEqual(h.calls, [['focus']])
+})
+
+test('a copy completing after answer replacement cannot mark the new answer copied', async () => {
+  let resolveCopy
+  const turn = { q: 'q', a: 'old' }
+  const h = popupHarness({ turns: [turn], status: 'done', writeText: () => new Promise((resolve) => { resolveCopy = resolve }) })
+  const render = h.mount(h.find((el) => el.type?.name === 'TurnView'))
+  const effectIndex = h.effects.length
+  let tree = render()
+  const cleanup = h.effects[effectIndex]()
+  const pending = h.inTree(tree, (el) => el.props?.['aria-label'] === 'popup.copy').props.onClick()
+  cleanup(); turn.a = 'new'
+  resolveCopy(); await pending
+  tree = render()
+  assert.equal(h.inTree(tree, (el) => el.props?.['aria-label'] === 'popup.copy').props.children[1].props.children, 'popup.copy')
+})
+
+test('switch replies arriving after another selection or dialog disposal do not revert config or steal focus', async () => {
+  const replies = []
+  const config = { activeModelId: 'm', prompts: [{ id: 'p', name: 'P' }], providers: [] }
+  const h = popupHarness({ config, quickSwitch: () => new Promise((resolve) => replies.push(resolve)) })
+  const button = h.find((el) => el.props?.['aria-expanded'] === false)
+  button.props.ref.current = { focus: () => h.calls.push(['focus']) }
+  button.props.onClick(); h.render()
+  const render = h.mount(h.find((el) => el.type?.name === 'QuickSwitcher'))
+  const effectIndex = h.effects.length
+  const tree = render()
+  const cleanup = h.effects[effectIndex]()
+  const select = h.inTree(tree, (el) => el.type === 'select')
+  // Model changes keep the dialog open. Let an older response arrive last.
+  select.props.onChange({ target: { value: 'provider::one' } })
+  select.props.onChange({ target: { value: 'provider::two' } })
+  const latest = { ...config, activeModelId: 'two' }
+  replies[1](latest); await new Promise(setImmediate)
+  replies[0]({ ...config, activeModelId: 'one' }); await new Promise(setImmediate)
+  assert.equal(h.state.config, latest)
+  const pending = h.inTree(tree, (el) => el.type === 'button' && el.props.className.startsWith('switcher__chip')).props.onClick()
+  cleanup(); replies[2](config); await pending
+  assert.equal(h.state.config, latest)
+  assert.deepEqual(h.calls, [])
 })

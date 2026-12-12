@@ -32,6 +32,7 @@ export function InteractionSection(): React.JSX.Element {
   useEffect(() => {
     if (!recording) return
     const onKey = (e: KeyboardEvent): void => {
+      if (e.isComposing || e.keyCode === 229) return
       e.preventDefault()
       e.stopPropagation()
       if (e.key === 'Escape') {

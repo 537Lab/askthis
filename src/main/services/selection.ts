@@ -1,4 +1,4 @@
-import { clipboard } from 'electron'
+import { clipboard, ClipboardItem } from 'electron'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { CaptureSource, SelectionMode } from '@shared/types'
@@ -106,7 +106,7 @@ async function readSelectedMac(): Promise<string | null> {
     const flag = stdout.trim()
     if (flag === 'ASKTHIS_COPIED') return 'copied'
     if (flag === 'ASKTHIS_UNCHANGED') return 'unchanged'
-    return undefined
+    throw new Error('Unexpected macOS copy result: ' + flag)
   })
 }
 
@@ -201,43 +201,36 @@ async function readSelectedLinux(): Promise<string | null> {
  * restores the previous clipboard content and returns the copied text.
  */
 async function readViaCopy(sendCopy: () => Promise<'copied' | 'unchanged' | void>): Promise<string | null> {
-  const before = await clipboard.readText().catch(() => '')
-  const hadNonText = await hasNonTextClipboard()
+  // Materialize every payload before copying: native ClipboardItems may refer
+  // to the current pasteboard rather than retaining their own data.
+  const items = await clipboard.read()
+  const snapshot = await Promise.all(items.map(async (item) => new ClipboardItem(
+    Object.fromEntries(await Promise.all(item.types.map(async (type) => [type, await item.getType(type)])))
+  )))
 
-  const copyState = await sendCopy()
-  if (copyState === 'unchanged') return null
-
-  if (copyState === 'copied') {
-    const now = await clipboard.readText().catch(() => '')
-    if (!hadNonText) {
-      await clipboard.writeText(before).catch(() => {})
-    }
-    return now.trim() || null
-  }
-
-  const start = Date.now()
-  while (Date.now() - start < 800) {
-    await sleep(35)
-    const now = await clipboard.readText().catch(() => '')
-    if (now !== '' && now !== before) {
-      if (!hadNonText) {
-        // restore the user's previous clipboard text
-        await clipboard.writeText(before).catch(() => {})
-      }
-      // else: the clipboard previously held non-text data (e.g. an image) which we
-      // cannot faithfully restore — leave the fresh copy in place instead.
-      return now.trim() || null
-    }
-  }
-  return null
-}
-
-/** True when the clipboard holds data we cannot restore as plain text. */
-async function hasNonTextClipboard(): Promise<boolean> {
+  let restore = true
   try {
-    const items = await clipboard.read()
-    return items.some((item) => item.types.some((t) => !t.startsWith('text/')))
-  } catch {
-    return false
+    // An empty baseline distinguishes a fresh copy from identical old text.
+    // macOS already detects identical copies with NSPasteboard.changeCount.
+    if (process.platform !== 'darwin') clipboard.clear()
+    const copyState = await sendCopy()
+    if (copyState === 'unchanged') {
+      restore = false
+      return null
+    }
+    if (copyState === 'copied') return (await clipboard.readText()).trim() || null
+
+    const start = Date.now()
+    while (Date.now() - start < 800) {
+      await sleep(35)
+      const now = await clipboard.readText()
+      if (now !== '') return now.trim() || null
+    }
+    return null
+  } finally {
+    if (restore) {
+      if (snapshot.length) await clipboard.write(snapshot)
+      else clipboard.clear()
+    }
   }
 }

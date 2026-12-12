@@ -2,6 +2,17 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { loadSource } = require('./load-source.cjs')
 
+test('export scope retains filtered order and ignores hidden or stale checked IDs', () => {
+  const { getHistoryExportEntries } = loadSource('src/renderer/src/shared/history-export.ts')
+  const visible = [{ id: 'b' }, { id: 'a' }, { id: 'c' }]
+  const checked = new Set(['a', 'hidden', 'b', 'deleted'])
+
+  assert.equal(getHistoryExportEntries(visible, false, checked), visible)
+  assert.deepEqual(Array.from(getHistoryExportEntries(visible, true, checked), (e) => e.id), ['b', 'a'])
+  assert.equal(getHistoryExportEntries(visible, true, new Set()).length, 0)
+  assert.equal(getHistoryExportEntries([], true, checked).length, 0)
+})
+
 test('formatHistoryAsMarkdown renders single and multi-turn entries cleanly', () => {
   const { formatHistoryAsMarkdown } = loadSource('src/renderer/src/shared/history-export.ts')
   const md = formatHistoryAsMarkdown([

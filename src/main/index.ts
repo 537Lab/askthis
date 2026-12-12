@@ -1,4 +1,4 @@
-import { app, session } from 'electron'
+import { app, dialog, session } from 'electron'
 import { AskThisApp } from './app'
 
 let askthis: AskThisApp | null = null
@@ -39,6 +39,10 @@ if (!gotLock) {
     })
     .catch((err) => {
       console.error('[main] startup failed:', err)
+      dialog.showErrorBox('AskThis', app.getLocale().startsWith('zh')
+        ? '启动失败。请检查应用数据目录中的配置文件和读写权限。\n' + app.getPath('userData')
+        : 'Startup failed. Check configuration files and permissions in the app data folder.\n' + app.getPath('userData'))
+      app.quit()
     })
 
   process.on('unhandledRejection', (reason) => {

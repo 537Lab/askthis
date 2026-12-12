@@ -69,7 +69,7 @@ export function Markdown({
 }: {
   text: string
   className?: string
-  onCopyCode?: (code: string) => void
+  onCopyCode?: (code: string) => void | Promise<void>
   copyLabel?: string
   copiedLabel?: string
 }): React.JSX.Element {
@@ -82,11 +82,12 @@ export function Markdown({
   useEffect(() => {
     const root = containerRef.current
     if (!root) return
-    const timers: number[] = []
+    const cleanups: Array<() => void> = []
     const pres = Array.from(root.querySelectorAll('pre'))
     for (const pre of pres) {
       if (pre.querySelector('.at-code-bar')) continue
       const codeEl = pre.querySelector('code')
+      const codeText = (codeEl?.textContent ?? pre.textContent ?? '').replace(/\n$/, '')
       const langMatch = codeEl?.className.match(/\blanguage-([a-z0-9_+-]+)/i)
       const lang = langMatch ? langMatch[1] : ''
 
@@ -103,32 +104,51 @@ export function Markdown({
       btn.className = 'at-code-copy'
       btn.textContent = copyLabel
       btn.setAttribute('aria-label', copyLabel)
+      const errorLabel = document.createElement('span')
+      errorLabel.setAttribute('role', 'alert')
 
       let timerId = 0
-      btn.addEventListener('click', (ev) => {
+      let disposed = false
+      let request = 0
+      const onClick = async (ev: Event): Promise<void> => {
         ev.stopPropagation()
-        const codeText = (codeEl?.textContent ?? pre.textContent ?? '').replace(/\n$/, '')
-        if (copyRef.current) {
-          copyRef.current(codeText)
-        } else {
-          void navigator.clipboard?.writeText(codeText).catch(() => {})
-        }
-        btn.textContent = copiedLabel
-        btn.setAttribute('data-copied', 'true')
+        const seq = ++request
         if (timerId) window.clearTimeout(timerId)
+        btn.textContent = copyLabel
+        btn.setAttribute('aria-label', copyLabel)
+        btn.removeAttribute('data-copied')
+        errorLabel.textContent = ''
+        try {
+          if (copyRef.current) await copyRef.current(codeText)
+          else await navigator.clipboard.writeText(codeText)
+        } catch (error) {
+          if (!disposed && seq === request) errorLabel.textContent = String(error)
+          return
+        }
+        if (disposed || seq !== request) return
+        btn.textContent = copiedLabel
+        btn.setAttribute('aria-label', copiedLabel)
+        btn.setAttribute('data-copied', 'true')
         timerId = window.setTimeout(() => {
           btn.textContent = copyLabel
+          btn.setAttribute('aria-label', copyLabel)
           btn.removeAttribute('data-copied')
         }, 1600)
-        timers.push(timerId)
+      }
+      btn.addEventListener('click', onClick)
+      cleanups.push(() => {
+        disposed = true
+        window.clearTimeout(timerId)
+        btn.removeEventListener('click', onClick)
+        bar.remove()
       })
 
-      bar.append(langSpan, btn)
+      bar.append(langSpan, btn, errorLabel)
       pre.prepend(bar)
     }
 
     return () => {
-      for (const id of timers) window.clearTimeout(id)
+      for (const cleanup of cleanups) cleanup()
     }
   }, [html, copyLabel, copiedLabel])
 

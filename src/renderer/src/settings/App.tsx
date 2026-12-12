@@ -42,7 +42,7 @@ export function App(): React.JSX.Element {
     void useSettingsStore.getState().load()
     document.body.classList.toggle('is-mac', navigator.platform.toLowerCase().includes('mac'))
     const un = window.api.config.onChanged((cfg) => {
-      useSettingsStore.setState({ config: cfg })
+      useSettingsStore.getState().receive(cfg)
     })
     return un
   }, [])
@@ -89,6 +89,7 @@ function Shell({
           {TABS.map((item) => (
             <button
               key={item.id}
+              data-tab={item.id}
               className={`sidebar__item${tab === item.id ? ' sidebar__item--active' : ''}`}
               onClick={() => setTab(item.id)}
             >

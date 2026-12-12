@@ -187,16 +187,16 @@ def main():
             e2e.check('completion preserves draft and native focus', cdp.ev('document.hasFocus() && document.activeElement.value === "下一问的草稿"') is True)
             e2e.check('follow-up retains assistant context', any(m['role'] == 'assistant' for m in AdaptiveHandler.requests[-1]['messages']))
             capture('follow-up')
-            click('.turn:last-of-type button[aria-label=复制结果]')
+            click('.turn:last-of-type button[aria-label=复制]')
             e2e.check('contextual copy keeps the popup open', bool(frame()) and '渐进披露' in subprocess.check_output(['pbpaste'], text=True))
 
             if not args.baseline:
                 count = len(AdaptiveHandler.requests)
-                click('.turn:last-of-type button[aria-label=重新生成]')
+                click('.turn:last-of-type button[aria-label=重试]')
                 requested = wait_for(lambda: len(AdaptiveHandler.requests) > count)
                 e2e.check('regenerate keeps the turn count and the follow-up draft', bool(requested) and cdp.ev('document.querySelectorAll(".turn").length===2 && document.querySelector(".composer__input").value==="下一问的草稿"') is True)
                 click('button[aria-label=停止]')
-                e2e.check('stop stays available before the first answer token', bool(done()) and cdp.ev('!!document.querySelector(".turn:last-of-type button[aria-label=重新生成]")') is True)
+                e2e.check('stop stays available before the first answer token', bool(done()) and cdp.ev('!!document.querySelector(".turn:last-of-type button[aria-label=重试]")') is True)
                 lookup('LONG')
                 e2e.check('long response stays within configured native height and scrolls', frame()['h'] <= 560 and cdp.ev('document.querySelector(".body").scrollHeight>document.querySelector(".body").clientHeight') is True)
                 # Explicit user scroll intent, followed by a multiline draft resize.

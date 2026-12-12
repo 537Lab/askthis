@@ -1,30 +1,38 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { loadSource } = require('./load-source.cjs')
+const { EventEmitter } = require('node:events')
 
-function appHarness({ trusted = false, mode = 'auto', capture = { text: '', source: 'none' } } = {}) {
+function appHarness({ trusted = false, mode = 'auto', capture = { text: '', source: 'none' }, globals = {} } = {}) {
   const calls = [], sent = [], escapeCallbacks = []
   const cfg = { selectionMode: mode, clipboardFallback: false }
-  const win = { show: () => calls.push('show'), focus: () => calls.push('focus'), webContents: { isLoading: () => false } }
+  let visible = false
+  const win = Object.assign(new EventEmitter(), {
+    show: () => calls.push('show'), focus: () => calls.push('focus'),
+    close: () => { calls.push('close'); win.emit('closed') },
+    isDestroyed: () => false, webContents: Object.assign(new EventEmitter(), { isLoading: () => false })
+  })
   const { AskThisApp } = loadSource('src/main/app.ts', {
     electron: { screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }) } },
     './services/permissions': { getAccessibilityStatus: () => ({ trusted }) },
     './services/selection': { captureText: async () => { calls.push('capture'); return capture } },
     './services/session': { QuerySession: class {
       constructor(deps, captured) { this.sourceText = captured.text; this.truncated = false }
+      dispose() { calls.push('dispose') }
       start() { calls.push('start') }
     } },
-    './windows/popup': {}, './windows/settings': {}, './tray': {}, './ai/client': {},
-    './services/shortcuts': { registerEscapeGuard: (callback) => { escapeCallbacks.push(callback); return true } },
+    './windows/popup': {}, './windows/settings': {}, './tray': { destroyTray: () => {} }, './ai/client': {},
+    './services/shortcuts': { registerEscapeGuard: (callback) => { escapeCallbacks.push(callback); return true }, unregisterEscapeGuard: () => calls.push('unregisterEscape'), unregisterAll: () => calls.push('unregisterAll') },
     './utils/paths': { rendererEntry: () => 'popup', preloadPath: () => 'preload' }
-  }, { process: { platform: 'darwin' } })
+  }, { process: { platform: 'darwin' }, ...globals })
   const app = Object.create(AskThisApp.prototype)
   app.store = { get: () => cfg }
   app.history = {}
   app.opening = false
-  app.popup = { isVisible: () => false, ensureCreated: () => win, show: () => calls.push('popup'), send: (channel, payload) => sent.push(payload) }
+  app.quickLookGeneration = 0
+  app.popup = { isVisible: () => visible, ensureCreated: () => win, hide: () => { visible = false }, show: () => { visible = true; calls.push('popup') }, send: (channel, payload) => sent.push(payload) }
   app.startEscMonitor = () => calls.push('monitor')
-  return { app, calls, sent, escapeCallbacks }
+  return { app, calls, sent, escapeCallbacks, win }
 }
 
 test('focused popup leaves Escape to its IME-aware renderer instead of a global shortcut', () => {
@@ -77,6 +85,149 @@ test('missing Accessibility still focuses a blank input while reporting the perm
   assert.equal(h.sent[0].text, '')
 })
 
+test('closing during first renderer load never activates or starts the disposed session', async () => {
+  const h = appHarness({ mode: 'clipboard', capture: { text: 'selection', source: 'clipboard' } })
+  h.win.webContents.isLoading = () => true
+  const opening = h.app.openQuickLook()
+  await new Promise(setImmediate)
+  assert.ok(h.calls.includes('popup'))
+  assert.equal(h.win.webContents.listenerCount('did-finish-load'), 1)
+  h.app.closePopup()
+  h.win.webContents.emit('did-finish-load')
+  await opening
+  assert.ok(h.calls.includes('dispose'))
+  assert.ok(!h.calls.includes('start'))
+  assert.equal(h.sent.length, 0)
+  assert.equal(h.win.webContents.listenerCount('did-fail-load'), 0)
+  assert.equal(h.win.listenerCount('closed'), 0)
+})
+
+test('destroying a loading native window settles load and prevents activation', async () => {
+  const h = appHarness()
+  h.win.webContents.isLoading = () => true
+  const opening = h.app.openQuickLook()
+  await new Promise(setImmediate)
+  h.win.isDestroyed = () => true
+  h.win.emit('closed')
+  await opening
+  assert.equal(h.sent.length, 0)
+  assert.ok(!h.calls.includes('start'))
+  assert.equal(h.win.webContents.listenerCount('did-finish-load'), 0)
+})
+
+test('failed main-frame load dismisses the card without activating or starting a query', async () => {
+  const h = appHarness()
+  h.win.webContents.isLoading = () => true
+  const opening = h.app.openQuickLook()
+  await new Promise(setImmediate)
+  h.win.webContents.emit('did-fail-load', {}, -2, 'failed', 'popup.html', true)
+  await opening
+  assert.equal(h.app.popup.isVisible(), false)
+  assert.equal(h.sent.length, 0)
+  assert.ok(!h.calls.includes('start'))
+  assert.ok(h.calls.includes('dispose'))
+  assert.ok(h.calls.includes('close'), 'failed renderer must be recreated on the next activation')
+})
+
+test('renderer load timeout cleans up the card instead of starting an invisible request', async () => {
+  let timeout
+  const cleared = []
+  const h = appHarness({
+    globals: {
+      setTimeout: (callback, delay) => { assert.equal(delay, 5000); timeout = callback; return 17 },
+      clearTimeout: (id) => cleared.push(id)
+    }
+  })
+  h.win.webContents.isLoading = () => true
+  const opening = h.app.openQuickLook()
+  await new Promise(setImmediate)
+  timeout()
+  await opening
+  assert.equal(h.app.popup.isVisible(), false)
+  assert.equal(h.sent.length, 0)
+  assert.ok(!h.calls.includes('start'))
+  assert.ok(h.calls.includes('close'))
+  assert.deepEqual(cleared, [17])
+  assert.equal(h.win.webContents.listenerCount('did-finish-load'), 0)
+  assert.equal(h.win.webContents.listenerCount('did-fail-load'), 0)
+})
+
+test('subframe failure does not settle the main-frame load', async () => {
+  const h = appHarness()
+  h.win.webContents.isLoading = () => true
+  const opening = h.app.openQuickLook()
+  await new Promise(setImmediate)
+  h.win.webContents.emit('did-fail-load', {}, -2, 'failed', 'frame.html', false)
+  assert.equal(h.win.webContents.listenerCount('did-finish-load'), 1)
+  h.win.webContents.emit('did-finish-load')
+  await opening
+  assert.equal(h.sent.length, 1)
+  assert.ok(h.calls.includes('start'))
+})
+
+test('closing or shutting down during capture cannot resurrect the card', async () => {
+  for (const action of ['closePopup', 'shutdown']) {
+    let completeCapture
+    const capture = new Promise((resolve) => { completeCapture = resolve })
+    const h = appHarness({ mode: 'clipboard', capture })
+    const opening = h.app.openQuickLook()
+    h.app[action]()
+    completeCapture({ text: 'late selection', source: 'clipboard' })
+    await opening
+    assert.ok(!h.calls.includes('popup'), action)
+    assert.ok(!h.calls.includes('start'), action)
+    assert.equal(h.sent.length, 0, action)
+  }
+})
+
+test('intentional hide to return focus does not cancel the replacement activation', async () => {
+  const h = appHarness({ mode: 'clipboard', capture: { text: 'new text', source: 'clipboard' } })
+  let visible = true
+  h.app.popup.isVisible = () => visible
+  h.app.popup.browserWindow = { isFocused: () => true }
+  h.app.popup.hide = () => { visible = false }
+  h.app.popup.show = () => { visible = true }
+  await h.app.openQuickLook()
+  assert.equal(h.sent[0].text, 'new text')
+  assert.ok(h.calls.includes('start'))
+  assert.ok(!h.calls.includes('focus'), 'captured query should leave focus with the source app')
+})
+
+test('global Escape rechecks pinning and pointer distance before dismissing', () => {
+  for (const change of ['pin', 'movePointer']) {
+    const h = appHarness()
+    let pinned = false, closed = 0
+    h.app.popup.isVisible = () => true
+    h.app.popup.isPinned = () => pinned
+    let bounds = { x: 0, y: 0, width: 480, height: 300 }
+    h.app.popup.browserWindow = { isDestroyed: () => false, isFocused: () => false, getBounds: () => bounds }
+    h.app.closePopup = () => { closed++ }
+    h.app.popupShownAt = 0
+    h.app.evaluateEscGuard()
+    if (change === 'pin') pinned = true
+    else bounds = { ...bounds, x: 1000, y: 1000 }
+    h.escapeCallbacks[0]()
+    assert.equal(closed, 0, change)
+    assert.ok(h.calls.includes('unregisterEscape'), change)
+  }
+})
+
+test('shutdown clears the popup monitor and prevents further hotkey opens', async (t) => {
+  const h = appHarness()
+  h.app.popup.isVisible = () => true
+  h.app.popup.browserWindow = { isDestroyed: () => false, isFocused: () => false, getBounds: () => ({ x: 0, y: 0, width: 480, height: 300 }) }
+  h.app.evaluateEscGuard()
+  const timer = setInterval(() => {}, 1000)
+  t.after(() => clearInterval(timer))
+  h.app.escMonitorTimer = timer
+  h.app.shutdown()
+  assert.equal(h.app.escMonitorTimer, null)
+  assert.equal(h.app.escapeGuardActive, false)
+  await h.app.openQuickLook()
+  assert.ok(!h.calls.includes('capture'))
+  assert.ok(!h.calls.includes('popup'))
+})
+
 test('PopupQuickSwitch enforces sender guard and strict whitelist and can trigger requery', () => {
   const handlers = {}
   const patched = []
@@ -108,7 +259,7 @@ test('PopupQuickSwitch enforces sender guard and strict whitelist and can trigge
     './utils/paths': {
       rendererEntry: () => 'popup',
       preloadPath: () => 'preload',
-      isTrustedRendererUrl: (url, page) => url === `file:///app/${page}.html`
+      isTrustedRendererUrl: (url, page) => page ? url === `file:///app/${page}.html` : ['file:///app/popup.html', 'file:///app/settings.html'].includes(url)
     }
   }, { process: { platform: 'darwin' } })
 
@@ -126,6 +277,17 @@ test('PopupQuickSwitch enforces sender guard and strict whitelist and can trigge
 
   const handler = handlers['popup:quick-switch']
   assert.ok(handler)
+
+  let initialized = false
+  app.store.initSecrets = () => { initialized = true }
+  const foreign = { senderFrame: { url: 'https://example.invalid/' } }
+  assert.equal(handlers['config:get'](foreign), undefined)
+  assert.equal(handlers['config:patch'](foreign, { theme: 'dark' }), undefined)
+  assert.equal(handler(foreign, { requery: true }), undefined)
+  assert.equal(requeried, 0)
+  assert.equal(initialized, false)
+  handlers['config:get']({ senderFrame: { url: 'file:///app/settings.html' } })
+  assert.equal(initialized, true)
 
   // 非 popup 页面不可调用
   handler({ senderFrame: { url: 'file:///app/settings.html' } }, { promptId: 'pr2' })
@@ -181,6 +343,7 @@ test('store change syncs theme, popup bounds, and broadcasts ConfigChanged to bo
   app.settingsWindow = {
     send: (ch, payload) => calls.push(['settings', ch, payload])
   }
+  app.history = { onChange: () => () => {} }
   app.quitting = true
   app.start()
 

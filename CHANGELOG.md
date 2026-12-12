@@ -6,6 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
+### 中文
+
+- 在「设置 → 历史记录」中勾选需要的对话，连同追问一起导出为 Markdown。修改搜索词会清空勾选，打开的历史页会自动刷新。
+- 失败后重试保留之前的问答。停止请求会中断等待中的重试。修复部分流式回答丢字、结束后仍等待和空响应误判。
+- 改进多屏定位、窗口高度、中文输入和快捷键冲突处理。复制成功后才显示反馈。
+- 配置导出不再携带自定义请求头。修复关闭历史期间的问题出现在随后保存的标题里、快速编辑覆盖设置和启动时密钥状态显示不准的问题。
+
+### English
+
+- Select conversations in Settings → History and export them with follow-ups to Markdown. Search changes clear the selection. History refreshes while open.
+- Retain earlier turns through failed retries, stop pending retries and handle interrupted or malformed streams more reliably.
+- Improve popup placement across displays, Chinese input, shortcut conflicts and clipboard feedback.
+- Exclude custom headers from config exports, keep unsaved questions out of later history titles and preserve rapid settings edits.
+
 ## [0.3.0] - 2026-11-28
 
 ### Added

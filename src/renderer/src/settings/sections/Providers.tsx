@@ -185,10 +185,10 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
   const [modelsBusy, setModelsBusy] = useState(false)
   const [modelsNote, setModelsNote] = useState<{ ok: boolean; text: string } | null>(null)
 
-  const update = (partial: Partial<ProviderConfig>): void => {
-    void patch({
-      providers: config.providers.map((p) => (p.id === provider.id ? { ...p, ...partial } : p))
-    })
+  const update = (partial: Partial<ProviderConfig> | ((provider: ProviderConfig) => Partial<ProviderConfig>)): void => {
+    void patch((latest) => ({
+      providers: latest.providers.map((p) => (p.id === provider.id ? { ...p, ...(typeof partial === 'function' ? partial(p) : partial) } : p))
+    }))
   }
 
   const saveKey = async (): Promise<void> => {
@@ -212,37 +212,52 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
       config.activeProviderId === provider.id && config.activeModelId
         ? config.activeModelId
         : provider.models[0]?.id
-    const res = await window.api.config.testProvider(provider.id, targetModel)
-    setTestBusy(false)
-    setTestNote(
-      res.ok
-        ? res.sample
-          ? { ok: true, text: t('providers.test.okSample', { ms: res.latencyMs ?? 0, sample: res.sample }) }
-          : { ok: true, text: t('providers.test.ok', { ms: res.latencyMs ?? 0 }) }
-        : { ok: false, text: t('providers.test.fail', { msg: res.message }) }
-    )
+    try {
+      const res = await window.api.config.testProvider(provider.id, targetModel)
+      setTestNote(
+        res.ok
+          ? res.sample
+            ? { ok: true, text: t('providers.test.okSample', { ms: res.latencyMs ?? 0, sample: res.sample }) }
+            : { ok: true, text: t('providers.test.ok', { ms: res.latencyMs ?? 0 }) }
+          : { ok: false, text: t('providers.test.fail', { msg: res.message }) }
+      )
+    } catch (err) {
+      setTestNote({ ok: false, text: t('providers.test.fail', { msg: String(err) }) })
+    } finally {
+      setTestBusy(false)
+    }
   }
 
   const fetchModels = async (): Promise<void> => {
     setModelsBusy(true)
     setModelsNote(null)
-    const res = await window.api.config.fetchModels(provider.id)
-    setModelsBusy(false)
-    if (!res.ok) {
-      setModelsNote({ ok: false, text: t('providers.fetchModels.fail', { msg: res.message ?? '' }) })
-      return
+    try {
+      const res = await window.api.config.fetchModels(provider.id)
+      if (!res.ok) {
+        setModelsNote({ ok: false, text: t('providers.fetchModels.fail', { msg: res.message ?? '' }) })
+        return
+      }
+      await patch((latest) => ({
+        providers: latest.providers.map((p) => {
+          if (p.id !== provider.id) return p
+          const existing = new Set(p.models.map((m) => m.id))
+          const added = res.models.filter((m) => !existing.has(m.id))
+          return { ...p, models: [...p.models, ...added] }
+        })
+      }))
+      setModelsNote({ ok: true, text: t('providers.fetchModels.ok', { n: res.models.length }) })
+    } catch (err) {
+      setModelsNote({ ok: false, text: t('providers.fetchModels.fail', { msg: String(err) }) })
+    } finally {
+      setModelsBusy(false)
     }
-    const existing = new Set(provider.models.map((m) => m.id))
-    const added = res.models.filter((m) => !existing.has(m.id))
-    update({ models: [...provider.models, ...added] })
-    setModelsNote({ ok: true, text: t('providers.fetchModels.ok', { n: res.models.length }) })
   }
 
   const removeProvider = async (): Promise<void> => {
-    await patch({
-      providers: config.providers.filter((p) => p.id !== provider.id),
+    await patch((latest) => ({
+      providers: latest.providers.filter((p) => p.id !== provider.id),
       secrets: { [provider.id]: null } as unknown as Record<string, unknown>
-    })
+    }))
   }
 
   const preset = PROVIDER_PRESETS.find((pr) => provider.id.startsWith(`p-${pr.id}-`))
@@ -351,7 +366,7 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
           provider={provider}
           isActiveProvider={config.activeProviderId === provider.id}
           activeModelId={config.activeModelId}
-          onChange={(models) => update({ models })}
+          onChange={(change) => update((p) => ({ models: change(p.models) }))}
           onActivateModel={(modelId) => void patch({ activeProviderId: provider.id, activeModelId: modelId })}
         />
         {modelsNote ? (
@@ -427,7 +442,7 @@ function ModelsEditor({
   provider: PublicProvider
   isActiveProvider: boolean
   activeModelId: string
-  onChange: (models: ModelInfo[]) => void
+  onChange: (change: (models: ModelInfo[]) => ModelInfo[]) => void
   onActivateModel: (modelId: string) => void
 }): React.JSX.Element {
   const t = useT()
@@ -447,14 +462,14 @@ function ModelsEditor({
       setDraft('')
       return
     }
-    onChange([...provider.models, { id }])
+    onChange((models) => models.some((m) => m.id === id) ? models : [...models, { id }])
     setDraft('')
   }
 
   return (
     <div>
       <div className="prov-models">
-        {provider.models.length > 6 ? (
+        {provider.models.length > 6 || filter ? (
           <div className="prov-models__search">
             <div className="history-search" style={{ padding: '4px 8px' }}>
               <SearchIcon size={13} />
@@ -487,19 +502,20 @@ function ModelsEditor({
                     <input
                       type="checkbox"
                       checked={m.reasoning !== false}
-                      onChange={(e) =>
-                        onChange(
-                          provider.models.map((x) =>
-                            x.id === m.id ? { ...x, reasoning: e.target.checked } : x
+                      onChange={(e) => {
+                        const checked = e.target.checked
+                        onChange((models) =>
+                          models.map((x) =>
+                            x.id === m.id ? { ...x, reasoning: checked } : x
                           )
                         )
-                      }
+                      }}
                     />
                     {t('providers.models.reasoning')}
                   </label>
                   <IconButton
                     title={t('common.delete')}
-                    onClick={() => onChange(provider.models.filter((x) => x.id !== m.id))}
+                    onClick={() => onChange((models) => models.filter((x) => x.id !== m.id))}
                   >
                     <TrashIcon size={12} />
                   </IconButton>
@@ -517,7 +533,7 @@ function ModelsEditor({
           placeholder={t('providers.models.placeholder')}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
               e.preventDefault()
               add()
             }
@@ -541,7 +557,6 @@ function AddProviderModal({
   onAdded: (id: string) => void
 }): React.JSX.Element {
   const t = useT()
-  const config = useSettingsStore((s) => s.config)!
   const patch = useSettingsStore((s) => s.patch)
 
   /* Esc closes the modal (unless an IME composition is active). */
@@ -555,7 +570,7 @@ function AddProviderModal({
 
   const add = async (preset: ProviderPreset): Promise<void> => {
     const provider = providerFromPreset(preset)
-    await patch({ providers: [...config.providers, provider] })
+    await patch((latest) => ({ providers: [...latest.providers, provider] }))
     onAdded(provider.id)
   }
 
