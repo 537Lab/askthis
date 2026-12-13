@@ -351,13 +351,15 @@ export class QuerySession {
     } catch (err) {
       if (this.disposed || this.currentReqId !== reqId) return
       // A failed regeneration restores the completed answer already in messages.
-      if (this.messages.length === question.messageIndex && answer.trim()) {
+      const hasCompletedAnswer = this.messages.length > question.messageIndex
+      if (!hasCompletedAnswer && answer.trim()) {
         question.partial = { content: userContent, answer }
         restoredPartial = undefined
       }
       if (ctrl.signal.aborted) {
         // Before the first word, only deliberate input should carry into a follow-up.
-        if (question.initial && !this.fromClipboardFallback && !this.messages.length && !question.partial?.answer) {
+        const deliberate = !question.initial || !this.fromClipboardFallback
+        if (deliberate && !hasCompletedAnswer && !question.partial?.answer) {
           question.partial = { content: userContent }
         }
         this.deps.emit({ type: 'aborted', requestId: reqId, restoredPartial })

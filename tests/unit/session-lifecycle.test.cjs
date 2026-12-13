@@ -662,6 +662,26 @@ for (const mode of ['manual', 'clipboard', 'auto']) {
   })
 }
 
+test('a stopped follow-up stays in live context once, even when stopped before the first word', async () => {
+  const h = harness(async (opts, call) => {
+    if (call === 2 || call === 4) {
+      opts.onDelta('reasoning', 'private')
+      h.session.stop()
+    } else opts.onDelta('text', 'A' + call)
+    return {}
+  })
+  await h.session.start()
+  await h.session.submit('Q2')
+  await h.session.submit('Q3')
+  const context = [...firstExchange, { role: 'user', content: 'Q2' }, { role: 'user', content: 'Q3' }]
+  assert.deepEqual(chat(h.requests[2]), context)
+  assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'A1' }, { q: 'Q3', a: 'A3' }])
+
+  await h.session.regenerate()
+  await h.session.submit('Q4')
+  assert.deepEqual(chat(h.requests[4]), [...context, { role: 'assistant', content: 'A3' }, { role: 'user', content: 'Q4' }])
+})
+
 test('a follow-up can continue a stopped selection without saving the partial turn', async () => {
   const h = harness(async (opts, call) => {
     if (call === 1) {
