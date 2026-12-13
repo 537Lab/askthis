@@ -1,5 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
+const { marked } = require('marked')
 const { loadSource } = require('./load-source.cjs')
 
 test('export scope retains filtered order and ignores hidden or stale checked IDs', () => {
@@ -46,4 +47,30 @@ test('formatHistoryAsMarkdown renders single and multi-turn entries cleanly', ()
   assert.ok(md.includes('Setting a switch to OFF.'))
   assert.ok(md.includes('## Fallback entry'))
   assert.ok(md.includes('Legacy answer.'))
+})
+
+test('unfinished code stays in its own question or answer when exporting multiple turns', () => {
+  const { formatHistoryAsMarkdown } = loadSource('src/renderer/src/shared/history-export.ts')
+  const md = formatHistoryAsMarkdown([
+    { ts: 1, question: 'SQL', turns: [
+      { q: 'Explain\n\n~~~sql\nSELECT 1', a: 'Example\n\n```sql\nSELECT *\nFROM ', incomplete: true },
+      { q: 'Continue', a: 'FROM authors' }
+    ] },
+    { ts: 2, question: 'Next entry', answer: 'Unrelated' }
+  ])
+  const tokens = marked.lexer(md)
+  assert.deepEqual(tokens.filter(t => t.type === 'code').map(t => t.text), ['SELECT 1', 'SELECT *\nFROM '])
+  assert.deepEqual(tokens.filter(t => t.type === 'heading').map(t => t.text),
+    ['AskThis Query History', 'SQL', 'Turn 1', 'Turn 2', 'Next entry'])
+  assert.deepEqual(tokens.filter(t => t.type === 'blockquote' && t.text.includes('incomplete')).map(t => t.text),
+    ['Answer may be incomplete.'])
+  assert.ok(md.indexOf('Answer may be incomplete.') < md.indexOf('### Turn 2'))
+})
+
+test('complete fences, inline examples and longer outer fences keep their original Markdown', () => {
+  const { formatHistoryAsMarkdown } = loadSource('src/renderer/src/shared/history-export.ts')
+  const question = 'What does ```example``` mean?'
+  const answer = '````markdown\n```sql\nSELECT 1\n```\n`````'
+  const md = formatHistoryAsMarkdown([{ ts: 1, question, answer }])
+  assert.ok(md.endsWith(`**Q:**\n\n${question}\n\n**A:**\n\n${answer}\n\n---\n`))
 })
