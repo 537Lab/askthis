@@ -15,8 +15,13 @@ const markdown = new Marked({
     tokenizer(src) {
       const raw = displayMath.exec(src)?.[0]
       if (raw && (!src[raw.length] || src[raw.length] === '\n')) return { type: 'mathBlock', raw, text: raw }
+      // Keep a leading minus sign literal until the display closes or a new block starts.
+      if (!raw && /^(?:\$\$|\\\[)[ \t]*\n/.test(src)) {
+        const [partial] = src.split(/\n[ \t]*(?=\n|#{1,6}\s|`{3}|~{3})/, 1)
+        return { type: 'mathBlock', raw: partial, text: partial, pending: true }
+      }
     },
-    renderer: ({ text }) => '<p><code data-math="">' + escapeHtml(text) + '</code></p>\n'
+    renderer: ({ text, pending }) => `<p><code ${pending ? 'data-tex' : 'data-math'}="">${escapeHtml(text)}</code></p>\n`
   }, {
     name: 'math',
     level: 'inline',

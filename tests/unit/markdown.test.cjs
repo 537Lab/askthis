@@ -145,3 +145,14 @@ test('TeX stays literal through Markdown parsing without consuming prices, code 
   assert.ok(html.includes('原价$500') && html.includes('$40 to $50') && html.includes('<code>$y$</code>'))
   assert.ok(html.includes('未完成的 \\(x + y'))
 })
+
+test('an unfinished display keeps its line breaks and signs without absorbing the next block', () => {
+  const { renderSafeMarkdown } = loadSource('src/renderer/src/shared/markdown.tsx', {
+    dompurify: { __esModule: true, default: { sanitize: (html) => html } }
+  })
+  const html = renderSafeMarkdown('$$\nx < y\n- z\n\n## Result\n- first\n\n\\[\na\n+ b\n```js\na + b\n```')
+  assert.ok(html.includes('<code data-tex="">$$\nx &lt; y\n- z</code>'))
+  assert.ok(html.includes('<h2>Result</h2>') && html.includes('<li>first</li>'))
+  assert.ok(html.includes('<code data-tex="">\\[\na\n+ b</code>'))
+  assert.ok(html.includes('<pre><code class="language-js">a + b'))
+})
