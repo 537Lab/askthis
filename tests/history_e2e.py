@@ -222,6 +222,8 @@ def exercise(settings, process, artifacts, report):
     zero_selection('search clears hidden selection')
     matches('', [0, 1, 2])
     zero_selection('clearing search does not restore selection')
+    active = 'document.querySelector(".history-item--active .history-item__q").textContent'
+    check('clearing search keeps the displayed conversation', settings.evaluate(active) == FIXTURES[2]['question'])
     toggle(0)
     toggle(1)
     checked(2)
@@ -284,10 +286,12 @@ def exercise(settings, process, artifacts, report):
     check('cancel discards selection on re-entry', settings.evaluate('window.__historyTest.exportButton().disabled') is True)
     settings.evaluate('window.__historyTest.button("取消").click()')
     settings.evaluate('window.__historyExportProbe.restore()')
-    settings.evaluate('window.api.history.delete(' + json.dumps(FIXTURES[0]['id']) + ')')
+    check('selecting entries for export leaves the conversation open', settings.evaluate(active) == FIXTURES[2]['question'])
+    settings.evaluate('window.api.history.delete(' + json.dumps(FIXTURES[2]['id']) + ')')
     wait('window.__historyTest.rows().length === 2', 'Delete event missed')
     check('delete updates mounted history', settings.evaluate('window.__historyTest.questions()') ==
-          sorted(row['question'] for row in FIXTURES[1:]))
+          sorted(row['question'] for row in FIXTURES[:2]))
+    check('deleting the last row opens its neighbor', settings.evaluate(active) == FIXTURES[1]['question'])
     settings.evaluate('window.api.history.clear()')
     wait('!!document.querySelector(".history-empty")', 'Clear event missed')
     check('clear updates mounted history', not settings.evaluate('window.__historyTest.rows().length'))

@@ -19,6 +19,7 @@ export function HistorySection(): React.JSX.Element {
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set())
   const [retryLoad, setRetryLoad] = useState<(() => void) | null>(null)
   const [actionError, setActionError] = useState<{ key: string; id?: string }>()
+  const adjacentId = useRef('')
   const activeItem = useRef<HTMLButtonElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const turnsRef = useRef<HTMLDivElement>(null)
@@ -35,9 +36,8 @@ export function HistorySection(): React.JSX.Element {
           if (!active || current !== request) return
           setRetryLoad(null)
           setEntries(list)
-          setSelectedId((prev) =>
-            list.some((entry) => entry.id === prev) ? prev : list[0]?.id ?? ''
-          )
+          const fallback = adjacentId.current
+          setSelectedId((prev) => list.some((entry) => entry.id === prev) ? prev : fallback)
         })
         .catch(() => {
           if (active && current === request) setRetryLoad(() => refresh)
@@ -99,6 +99,12 @@ export function HistorySection(): React.JSX.Element {
 
   const selectedIndex = Math.max(0, filtered.findIndex((e) => e.id === selectedId))
   const selected = filtered[selectedIndex]
+  // Anchor refreshes to the displayed result, or its visible neighbor after deletion.
+  useLayoutEffect(() => {
+    if (selected && selected.id !== selectedId) setSelectedId(selected.id)
+    adjacentId.current = filtered[selectedIndex + 1]?.id ?? filtered[selectedIndex - 1]?.id ?? ''
+  }, [filtered, selectedIndex, selectedId])
+
   const copyLabel = copy && copy.id === selected?.id
     ? copy.label
     : (selected?.turns?.length ?? 0) > 1 ? 'history.copyAnswers' : 'history.copyAnswer'
