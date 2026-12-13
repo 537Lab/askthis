@@ -80,7 +80,7 @@ function PopupCard(): React.JSX.Element {
   const level = cfg?.reasoningLevel
   const activePrompt = cfg?.prompts?.find((p) => p.id === cfg.activePromptId)
   const rawModel = cfg ? cfg.activeModelId : store.model
-  const modelText = rawModel + (level && level !== 'off' ? ` · ${level}` : '')
+  const modelText = rawModel + (rawModel && level && level !== 'off' ? ` · ${t(`level.${level}`)}` : '')
   const modelLabel = activePrompt?.name && modelText ? `${activePrompt.name} · ${modelText}` : (activePrompt?.name || modelText)
   const last = store.turns[store.turns.length - 1]
   const keyContextRef = useRef({
@@ -277,10 +277,14 @@ function PopupCard(): React.JSX.Element {
                 type="button"
                 className={`head__model head__model--btn${switcherOpen ? ' head__model--open' : ''}`}
                 title={modelLabel}
+                aria-label={modelLabel}
                 aria-expanded={switcherOpen}
                 onClick={() => switcherOpen ? closeSwitcher() : setSwitcherOpen(true)}
               >
-                <span className="head__model-text">{modelLabel}</span>
+                <span className="head__model-text">
+                  {activePrompt?.name ? <span>{activePrompt.name}</span> : null}
+                  {modelText ? <span>{modelText}</span> : null}
+                </span>
                 <span className="head__model-caret" aria-hidden="true">▾</span>
               </button>
             ) : (
@@ -421,11 +425,16 @@ function QuickSwitcher({
           if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
           else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
         }}>
+        <div className="switcher__caption">
+          <span className="switcher__label">{t('popup.switcher.prompt')}</span>
+          {canRequery ? <span>{t('popup.switcher.instant')}</span> : null}
+        </div>
         <div className="switcher__chips" role="group" aria-label={t('popup.switcher.prompt')}>
           {(cfg.prompts ?? []).map((p) => (
             <button
               key={p.id}
               type="button"
+              aria-pressed={p.id === cfg.activePromptId}
               className={`switcher__chip${p.id === cfg.activePromptId ? ' switcher__chip--active' : ''}`}
               onClick={() => apply({ promptId: p.id, requery: canRequery }, true)}
             >
@@ -434,6 +443,10 @@ function QuickSwitcher({
           ))}
         </div>
 
+        <div className="switcher__caption">
+          <label className="switcher__label" htmlFor="popup-model-select">{t('popup.switcher.model')}</label>
+          <span>{t('popup.switcher.saved')}</span>
+        </div>
         <select
           id="popup-model-select"
           aria-label={t('popup.switcher.model')}
@@ -468,6 +481,7 @@ function QuickSwitcher({
               <button
                 key={lv}
                 type="button"
+                aria-pressed={lv === cfg.reasoningLevel}
                 className={`switcher__seg${cfg.reasoningLevel === lv ? ' switcher__seg--active' : ''}`}
                 onClick={() => apply({ reasoningLevel: lv })}
               >
