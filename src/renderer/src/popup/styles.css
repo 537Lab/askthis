@@ -74,22 +74,6 @@ html, body { background: transparent; overflow: hidden; }
 .turn__q-toggle { margin-top: 3px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 11px; cursor: pointer; }
 .turn__q-toggle:hover { text-decoration: underline; }
 .turn__a { font-size: var(--popup-font-size, 14px); line-height: 1.72; color: var(--text); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-.turn__a p { margin: 0 0 .65em; }
-.turn__a p:last-child { margin-bottom: 0; }
-.turn__a strong { font-weight: 650; }
-.turn__a em { font-style: italic; }
-.turn__a code { font-family: var(--font-mono); font-size: .89em; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
-.turn__a pre { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; overflow-x: auto; font-size: 12px; line-height: 1.6; margin: .6em 0; }
-.turn__a pre code { background: none; padding: 0; }
-.turn__a ul, .turn__a ol { margin: .4em 0; padding-left: 1.45em; }
-.turn__a li { margin: .2em 0; }
-.turn__a blockquote { margin: .6em 0; padding: 2px 11px; border-left: 2px solid var(--border-2); color: var(--text-2); }
-.turn__a h1, .turn__a h2, .turn__a h3, .turn__a h4 { font-size: 1em; font-weight: 650; margin: .75em 0 .35em; }
-.turn__a > :first-child { margin-top: 0; }
-.turn__a hr { border: none; border-top: 1px solid var(--border); margin: .8em 0; }
-.turn__a table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: 12px; margin: .6em 0; }
-.turn__a th, .turn__a td { border: 1px solid var(--border); padding: 5px 8px; }
-.turn__a a { color: var(--accent); }
 
 .reason { margin: 0 0 10px; }
 .reason summary { cursor: pointer; color: var(--popup-muted); font-size: 11px; user-select: none; list-style: none; display: inline-flex; align-items: center; gap: 5px; }

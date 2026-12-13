@@ -691,34 +691,6 @@ body.is-mac .sidebar {
   overflow-wrap: anywhere;
 }
 
-.history-turn__a p {
-  margin: 0 0 0.6em;
-}
-.history-turn__a p:last-child {
-  margin-bottom: 0;
-}
-.history-turn__a code {
-  font-family: var(--font-mono);
-  font-size: 0.89em;
-  background: var(--code-bg);
-  padding: 1px 4px;
-  border-radius: 4px;
-}
-.history-turn__a pre {
-  background: var(--bg-soft);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px 12px;
-  overflow-x: auto;
-  font-size: 12px;
-  line-height: 1.55;
-  margin: 0.55em 0;
-}
-.history-turn__a pre code {
-  background: none;
-  padding: 0;
-}
-
 .history-detail__actions {
   display: flex;
   flex-wrap: wrap;

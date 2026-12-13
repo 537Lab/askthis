@@ -115,12 +115,10 @@ export function Markdown({
       const langMatch = codeEl?.className.match(/\blanguage-([a-z0-9_+-]+)/i)
       const lang = langMatch ? langMatch[1] : ''
 
-      pre.classList.add('at-code-wrap')
       const bar = document.createElement('div')
       bar.className = 'at-code-bar'
 
       const langSpan = document.createElement('span')
-      langSpan.className = 'at-code-lang'
       langSpan.textContent = lang
 
       const btn = document.createElement('button')
@@ -177,7 +175,7 @@ export function Markdown({
     toolbars.current.clear()
   }, [copyLabel, copiedLabel])
 
-  return <div ref={containerRef} className={className} />
+  return <div ref={containerRef} className={`at-markdown ${className ?? ''}`} />
 }
 
 function escapeHtml(s: string): string {
