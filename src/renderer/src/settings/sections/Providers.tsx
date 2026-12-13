@@ -182,12 +182,6 @@ function connection(provider: PublicProvider): string {
   return JSON.stringify([kind, baseUrl, customHeaders, keyHint])
 }
 
-function targetModel(config: PublicConfig, provider: PublicProvider): string | undefined {
-  return config.activeProviderId === provider.id && config.activeModelId
-    ? config.activeModelId
-    : provider.lastModelId ?? provider.models[0]?.id
-}
-
 function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Element {
   const t = useT()
   const config = useSettingsStore((s) => s.config)!
@@ -196,15 +190,27 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
   const [showKey, setShowKey] = useState(false)
   const [keySaved, setKeySaved] = useState(false)
   const [testBusy, setTestBusy] = useState(false)
-  const [testNote, setTestNote] = useState<{ ok: boolean; text: string } | null>(null)
+  const [testResult, setTestResult] = useState<{ ok: boolean; text: string; model?: string } | null>(null)
   const [modelsBusy, setModelsBusy] = useState(false)
-  const [modelsNote, setModelsNote] = useState<{ ok: boolean; text: string } | null>(null)
+  const [modelsNote, setModelsNote] = useState<{ ok: boolean; text: string; fetched?: Set<string> } | null>(null)
 
   const savedConfig = useSettingsStore((s) => s.savedConfig)
   const unsavedKey = !!keyInput.trim()
   const endpoint = connection(provider)
+  const preset = PROVIDER_PRESETS.find((pr) => provider.id.startsWith(`p-${pr.id}-`))
+  const fetched = modelsNote?.fetched
+  const targetModel = (cfg: PublicConfig, p: PublicProvider) => {
+    if (cfg.activeProviderId === p.id && cfg.activeModelId) return cfg.activeModelId
+    if (p.lastModelId) return p.lastModelId
+    if (fetched && connection(p) === endpoint) {
+      const match = preset?.models.find((m) => fetched.has(m.id) && p.models.some((item) => item.id === m.id))
+      if (match) return match.id
+    }
+    return p.models[0]?.id
+  }
   const model = targetModel(config, provider)
-  useEffect(() => setTestNote(null), [endpoint, model])
+  const testNote = testResult?.model === model ? testResult : null
+  useEffect(() => setTestResult(null), [endpoint, model])
   useEffect(() => setModelsNote(null), [endpoint])
 
   const savedTarget = async () => {
@@ -237,22 +243,24 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
 
   const test = async (): Promise<void> => {
     setTestBusy(true)
-    setTestNote(null)
+    setTestResult(null)
     try {
       const target = await savedTarget()
       if (!target) return
       const res = await window.api.config.testProvider(provider.id, target.model)
       const latest = await savedTarget()
       if (latest?.endpoint !== target.endpoint || latest.model !== target.model) return
-      setTestNote(
-        res.ok
+      setTestResult({
+        model: target.model,
+        ok: res.ok,
+        text: res.ok
           ? res.sample
-            ? { ok: true, text: t('providers.test.okSample', { ms: res.latencyMs ?? 0, sample: res.sample }) }
-            : { ok: true, text: t('providers.test.ok', { ms: res.latencyMs ?? 0 }) }
-          : { ok: false, text: t('providers.test.fail', { msg: localizeError(res.message, t) }) }
-      )
+            ? t('providers.test.okSample', { ms: res.latencyMs ?? 0, sample: res.sample })
+            : t('providers.test.ok', { ms: res.latencyMs ?? 0 })
+          : t('providers.test.fail', { msg: localizeError(res.message, t) })
+      })
     } catch (err) {
-      setTestNote({ ok: false, text: t('providers.test.fail', { msg: String(err) }) })
+      setTestResult({ model, ok: false, text: t('providers.test.fail', { msg: String(err) }) })
     } finally {
       setTestBusy(false)
     }
@@ -275,7 +283,11 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
         const added = res.models.filter((m) => !existing.has(m.id))
         return { models: [...p.models, ...added] }
       })
-      setModelsNote({ ok: true, text: t('providers.fetchModels.ok', { n: res.models.length }) })
+      setModelsNote({
+        ok: true,
+        text: t('providers.fetchModels.ok', { n: res.models.length }),
+        fetched: new Set(res.models.map((m) => m.id))
+      })
     } catch (err) {
       setModelsNote({ ok: false, text: t('providers.fetchModels.fail', { msg: String(err) }) })
     } finally {
@@ -290,7 +302,6 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
     }))
   }
 
-  const preset = PROVIDER_PRESETS.find((pr) => provider.id.startsWith(`p-${pr.id}-`))
   const headersText = useMemo(
     () =>
       Object.entries(provider.customHeaders ?? {})
@@ -380,6 +391,8 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
           <span role="status" className={`at-hint ${testNote.ok ? 'at-hint--ok' : 'at-hint--err'}`}>
             {model && `${model} · `}{testNote.text}
           </span>
+        ) : model ? (
+          <span className="at-hint">{t('providers.test.model')} · {model}</span>
         ) : null}
         {!unsavedKey && testNote?.ok && model && config.activeProviderId !== provider.id ? (
           <Button size="sm" variant="primary" onClick={() => void activate(model)}>
@@ -409,6 +422,7 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
         </div>
         <ModelsEditor
           provider={provider}
+          fetched={unsavedKey ? undefined : fetched}
           isActiveProvider={config.activeProviderId === provider.id}
           activeModelId={config.activeModelId}
           onChange={(change) => update((p) => ({ models: change(p.models) }))}
@@ -474,12 +488,14 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
 
 function ModelsEditor({
   provider,
+  fetched,
   isActiveProvider,
   activeModelId,
   onChange,
   onActivateModel
 }: {
   provider: PublicProvider
+  fetched?: ReadonlySet<string>
   isActiveProvider: boolean
   activeModelId: string
   onChange: (change: (models: ModelInfo[]) => ModelInfo[]) => void
@@ -542,6 +558,7 @@ function ModelsEditor({
               return (
                 <div key={m.id} className="prov-models__row" ref={m.id === revealId ? reveal : undefined}>
                   <span className="prov-models__id" title={m.id}>{m.id}</span>
+                  {fetched?.has(m.id) && <span className="at-badge">{t('providers.models.fetched')}</span>}
                   {isCurrent ? (
                     <span className="at-badge at-badge--accent">{t('prompts.inUse')}</span>
                   ) : (

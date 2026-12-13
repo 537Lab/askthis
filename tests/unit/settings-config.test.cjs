@@ -164,6 +164,49 @@ test('testing and switching to an inactive provider use its last selected model'
   assert.equal(h.store.getState().config.activeModelId, 'b')
 })
 
+test('fetched models mark matching rows and guide testing without activating or reordering', async () => {
+  const { getPreset, providerFromPreset } = loadSource('src/shared/presets.ts')
+  const provider = providerFromPreset(getPreset('openai'))
+  const [first, second] = provider.models
+  const returned = [{ id: 'other' }, second]
+  const requests = [], old = deferred()
+  const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx', {
+    fetchModels: async () => ({ ok: true, models: returned }),
+    testProvider: async (id, model) => {
+      requests.push(model)
+      return requests.length === 1 ? old.promise : { ok: true }
+    }
+  })
+  await h.store.getState().patch({ providers: [...config().providers, provider] })
+  const { element } = form(h)
+  const current = () => h.store.getState().config.providers[1]
+  const render = () => h.render(element.type, { provider: current() })
+  const click = async action => {
+    named(render(), 'Button', el => el.props.children?.[1] === action).props.onClick()
+    await flush()
+  }
+  await click('providers.test')
+  await click('providers.fetchModels')
+  old.resolve({ ok: true })
+  await flush()
+  assert.equal(find(render(), el => el.props?.role === 'status'), null)
+  await click('providers.test')
+  assert.deepEqual(requests, [first.id, second.id])
+  assert.equal(h.store.getState().config.activeProviderId, 'p')
+  assert.deepEqual(Array.from(current().models, m => m.id), [...provider.models.map(m => m.id), 'other'])
+  const editor = named(render(), 'ModelsEditor')
+  returned.pop()
+  await click('providers.fetchModels')
+  await click('providers.test')
+  assert.deepEqual(requests, [first.id, second.id, first.id])
+  h.slots.length = 0
+  const rows = h.render(editor.type, editor.props)
+  const marked = id => !!find(find(rows, el => el.key === id), el => el.props?.children === 'providers.models.fetched')
+  assert.equal(marked(first.id), false)
+  assert.equal(marked(second.id), true)
+  assert.equal(marked('other'), true)
+})
+
 test('rapid provider field commits retain both edits', async () => {
   const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx'), { tree } = form(h)
   named(tree, 'Field', (el) => el.props.value === 'P').props.onCommit('Renamed')
