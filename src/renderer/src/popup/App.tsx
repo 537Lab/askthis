@@ -555,6 +555,12 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
     }
   }
   const waiting = active && !a ? <span className="waiting" role="status"><Spinner size={12} />{t('popup.thinking')}</span> : null
+  const reasonBox = useRef<HTMLDivElement>(null)
+  const followReason = useRef(true)
+  useLayoutEffect(() => {
+    const box = reasonBox.current
+    if (box && followReason.current && box.parentElement?.hasAttribute('open')) box.scrollTop = box.scrollHeight
+  }, [reasoning])
   const sourceText = useRef<HTMLDivElement>(null)
   const [clipped, setClipped] = useState(false)
   useLayoutEffect(() => {
@@ -591,9 +597,17 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
         </div>
         <div ref={sourceText} className={`turn__q-text${sourceExpanded ? '' : ' turn__q-text--clamped'}`}>{q}</div>
       </div> : null}
-      {showReasoning && reasoning ? <details className="reason">
+      {showReasoning && reasoning ? <details className="reason" onToggle={(event) => {
+        const box = reasonBox.current
+        if (event.currentTarget.open && waiting && box) {
+          followReason.current = true
+          box.scrollTop = box.scrollHeight
+        }
+      }}>
         <summary>{waiting ?? t('popup.reasoning')}</summary>
-        <div className="reason__body">{reasoning}</div>
+        <div className="reason__body" ref={reasonBox} onScroll={({ currentTarget: box }) => {
+          followReason.current = box.scrollHeight - box.clientHeight - box.scrollTop <= 1
+        }}>{reasoning}</div>
       </details> : waiting}
       {a ? (
         <Markdown
