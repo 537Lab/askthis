@@ -324,6 +324,38 @@ test('Anthropic empty deltas do not disable the no-output retry', async () => {
     (error) => error.code === 'NETWORK_ERROR' && error.retryable === true)
 })
 
+test('OpenAI gateways returning one JSON answer preserve its text and usage', async () => {
+  const body = JSON.stringify({
+    choices: [{ message: { role: 'assistant', content: '完整回答' }, finish_reason: 'stop' }],
+    usage: { completion_tokens: 4 }
+  }, null, 2)
+  const { streamChat } = client(async () => new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8' } }))
+  const deltas = []
+  const result = await streamChat(options({ onDelta: (channel, text) => deltas.push([channel, text]) }))
+  assert.deepEqual(deltas, [['text', '完整回答']])
+  assert.equal(result.usage.completionTokens, 4)
+  assert.equal(result.incomplete, false)
+})
+
+test('OpenAI HTTP 200 JSON quota errors do not trigger a network retry', async () => {
+  const { streamChat } = client(async () => Response.json({ error: { code: 'insufficient_quota', message: 'Quota exhausted' } }))
+  await assert.rejects(streamChat(options()), err => err.code === 'INSUFFICIENT_QUOTA' && err.retryable === false)
+})
+
+test('SSE mislabeled as JSON still streams and can be stopped before EOF', { timeout: 2000 }, async (t) => {
+  const fixture = response(oaDelta('first'), { close: false })
+  t.after(() => fixture.close())
+  fixture.res.headers.set('Content-Type', 'application/json')
+  const { streamChat } = client(async () => fixture.res)
+  const ctrl = new AbortController()
+  const deltas = []
+  await assert.rejects(streamChat(options({
+    signal: ctrl.signal, onDelta: (_, text) => { deltas.push(text); ctrl.abort() }
+  })), err => err.name === 'AbortError')
+  assert.deepEqual(deltas, ['first'])
+  assert.equal(fixture.cancelled, true)
+})
+
 test('OpenAI preserves usage after finish_reason and before DONE', async () => {
   const data = oaDelta('ok') + 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n' +
     'data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}\n\n' +

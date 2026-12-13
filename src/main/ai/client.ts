@@ -455,6 +455,7 @@ async function* readSSE(res: Response, signal: AbortSignal): AsyncGenerator<stri
   let buf = ''
   let data: string[] = []
   let skipLF = false
+  let isJson: boolean | undefined
   try {
     while (true) {
       signal.throwIfAborted()
@@ -462,6 +463,9 @@ async function* readSSE(res: Response, signal: AbortSignal): AsyncGenerator<stri
       signal.throwIfAborted()
       if (done) break
       buf += decoder.decode(value, { stream: true })
+      // Some gateways return one JSON object despite stream:true, or label SSE as JSON.
+      if (isJson === undefined && /\S/.test(buf)) isJson = buf.trimStart().startsWith('{')
+      if (isJson) continue
       if (skipLF && buf) {
         if (buf.startsWith('\n')) buf = buf.slice(1)
         skipLF = false
@@ -487,6 +491,7 @@ async function* readSSE(res: Response, signal: AbortSignal): AsyncGenerator<stri
         }
       }
     }
+    if (isJson) yield buf + decoder.decode()
   } finally {
     signal.removeEventListener('abort', cancel)
     if (!signal.aborted) cancel()
