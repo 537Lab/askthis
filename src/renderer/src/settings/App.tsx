@@ -45,7 +45,15 @@ export function App(): React.JSX.Element {
     const un = window.api.config.onChanged((cfg) => {
       useSettingsStore.getState().receive(cfg)
     })
-    return un
+    // Closing a window can skip React's onBlur, including for a focused prompt.
+    const commitField = (): void => {
+      document.activeElement?.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    }
+    window.addEventListener('beforeunload', commitField)
+    return () => {
+      window.removeEventListener('beforeunload', commitField)
+      un()
+    }
   }, [])
 
   useEffect(() => {
