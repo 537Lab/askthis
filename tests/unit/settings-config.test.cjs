@@ -470,3 +470,9 @@ test('two rapid toggles of history return to the starting preference', async () 
   await flush()
   assert.deepEqual(h.calls.map(p => p.historyEnabled), [false, true])
 })
+
+test('history detail shows the incomplete answer notice', async () => {
+  const turns = [{ q: 'alpha', a: 'first', incomplete: true }]
+  const { render } = await historyHarness({ list: async () => [{ ...historyRows[0], turns }] })
+  assert.ok(find(render(), el => el.props?.children === 'popup.incomplete'))
+})

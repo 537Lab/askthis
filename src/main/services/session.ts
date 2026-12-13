@@ -89,8 +89,7 @@ export class QuerySession {
     session.startsWithFollowUp = Boolean(entry.startsWithFollowUp)
     session.initialText = entry.question || turns[0]?.q || ''
     session.historyTurns = turns.map((t, index) => ({
-      q: t.q,
-      a: t.a,
+      ...t,
       userContent: entry.userContents?.[index] ?? t.q
     }))
     for (const [index, t] of turns.entries()) {
@@ -316,6 +315,7 @@ export class QuerySession {
         current.historyEnabled && current.historyLimit > 0
       ) {
         const turnRecord: SessionHistoryTurn = { q: displayQuestion, a: answer, userContent }
+        if (result.incomplete) turnRecord.incomplete = true
         this.historyTurns.splice(
           question.historyIndex,
           this.historyTurns.length - question.historyIndex,
@@ -331,7 +331,7 @@ export class QuerySession {
           startsWithFollowUp: this.startsWithFollowUp,
           answer,
           model,
-          turns: this.historyTurns.map(({ q, a }) => ({ q, a })),
+          turns: this.historyTurns.map(({ userContent, ...turn }) => turn),
           userContents: this.historyTurns.map((turn) => turn.userContent),
           promptId: prompt?.id,
           promptName: prompt?.name

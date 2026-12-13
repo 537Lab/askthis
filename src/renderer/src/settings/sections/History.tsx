@@ -300,6 +300,7 @@ export function HistorySection(): React.JSX.Element {
                         copyLabel={t('popup.copyCode')}
                         copiedLabel={t('popup.codeCopied')}
                       />
+                      {turn.incomplete ? <div className="at-hint">{t('popup.incomplete')}</div> : null}
                     </div>
                   ))}
                 </div>

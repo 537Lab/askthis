@@ -17,7 +17,8 @@ function isHistoryEntry(value: unknown): value is HistoryEntry {
       e.userContents.every(content => typeof content === 'string'))) &&
     (e.startsWithFollowUp == null || typeof e.startsWithFollowUp === 'boolean') &&
     (e.turns == null || (Array.isArray(e.turns) &&
-      e.turns.every(turn => typeof turn?.q === 'string' && typeof turn.a === 'string')))
+      e.turns.every(turn => typeof turn?.q === 'string' && typeof turn.a === 'string' &&
+        (turn.incomplete === undefined || typeof turn.incomplete === 'boolean'))))
 }
 
 export class HistoryStore {

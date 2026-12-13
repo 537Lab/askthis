@@ -217,6 +217,7 @@ export interface AccessibilityStatus {
 export interface HistoryTurn {
   q: string
   a: string
+  incomplete?: boolean
 }
 
 export interface HistoryEntry {

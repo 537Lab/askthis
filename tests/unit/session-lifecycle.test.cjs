@@ -342,6 +342,7 @@ test('initial prompt requery and repeated regeneration replace the current turn 
   })
   await h.session.start()
   assert.equal(h.events.find((event) => event.type === 'done').incomplete, true)
+  assert.equal(h.writes[0].turns[0].incomplete, true)
   h.config.activePromptId = 'p2'
   await h.session.requeryWithCurrentConfig()
   await h.session.regenerate()
@@ -649,4 +650,22 @@ test('a partial failed regeneration never supplants the last completed answer', 
   await h.session.regenerate()
   await h.session.submit('continue')
   assert.deepEqual(chat(h.requests[2]), [...firstExchange, { role: 'user', content: 'continue' }])
+})
+
+test('truncation stays on the original turn after reopening history and continuing', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'askthis-incomplete-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const { HistoryStore } = loadSource('src/main/services/history.ts')
+  const history = new HistoryStore(dir)
+  const original = harness(async opts => { opts.onDelta('text', 'A1'); return { incomplete: true } }, { history })
+  await original.session.start()
+  const entry = new HistoryStore(dir).list()[0]
+  const { usePopupStore } = loadSource('src/renderer/src/popup/state.ts')
+  usePopupStore.getState().applyActivate({ text: entry.question, restoredTurns: entry.turns })
+  assert.equal(usePopupStore.getState().turns[0].incomplete, true)
+  const restored = harness(async opts => { opts.onDelta('text', 'A2'); return {} }, { entry, history })
+  await restored.session.submit('continue')
+  assert.deepEqual(plain(new HistoryStore(dir).list()[0].turns), [
+    { q: 'Q1', a: 'A1', incomplete: true }, { q: 'continue', a: 'A2' }
+  ])
 })

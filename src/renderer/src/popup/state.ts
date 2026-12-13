@@ -60,7 +60,8 @@ export const usePopupStore = create<PopupStore>((set) => ({
       const restored = payload.restoredTurns?.length
         ? payload.restoredTurns.map((t) => ({
             ...newTurn(t.q),
-            a: t.a
+            a: t.a,
+            incomplete: !!t.incomplete
           }))
         : null
       return {
