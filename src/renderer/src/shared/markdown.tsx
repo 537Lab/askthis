@@ -108,6 +108,22 @@ export function renderSafeMarkdown(text: string): string {
   }
 }
 
+// Keep the browser's selection when a paragraph or fenced block grows in place.
+// Marked adds a trailing newline to code, even before the next token arrives.
+function extendText(live: Element, next: Element): boolean {
+  if (live.tagName !== next.tagName || !next.matches('p, pre')) return false
+  const code = next.matches('pre')
+  const from = code ? live.querySelector('code')! : live
+  const to = code ? next.querySelector('code')! : next
+  const text = from.firstChild
+  if (!(text instanceof Text) || text.nextSibling || !(to.firstChild instanceof Text) ||
+      to.firstChild.nextSibling || from.className !== to.className) return false
+  const prefix = code ? text.data.replace(/\n$/, '') : text.data
+  if (!to.firstChild.data.startsWith(prefix)) return false
+  text.replaceData(prefix.length, text.length - prefix.length, to.firstChild.data.slice(prefix.length))
+  return true
+}
+
 /**
  * Renders model output as sanitized markdown.
  * Kept intentionally strict: no images, no raw HTML, no scripts.
@@ -147,6 +163,10 @@ export function Markdown({
     for (const [i, block] of blocks.entries()) {
       const live = root.childNodes[i]
       if (live && block.isEqualNode(originals.current.get(live) ?? live)) continue
+      if (live instanceof Element && block instanceof Element && extendText(live, block)) {
+        if (live.matches('pre')) originals.current.set(live, block)
+        continue
+      }
       if (block instanceof Element && (block.matches('pre') || block.querySelector('pre, code[data-math]'))) {
         originals.current.set(block, block.cloneNode(true))
         renderMath(block)
@@ -164,7 +184,6 @@ export function Markdown({
     for (const pre of root.querySelectorAll('pre')) {
       if (toolbars.current.has(pre)) continue
       const codeEl = pre.querySelector('code')
-      const codeText = (codeEl?.textContent ?? pre.textContent ?? '').replace(/\n$/, '')
       const langMatch = codeEl?.className.match(/\blanguage-([a-z0-9_+-]+)/i)
       const lang = langMatch ? langMatch[1] : ''
 
@@ -194,6 +213,7 @@ export function Markdown({
         btn.removeAttribute('data-copied')
         errorLabel.textContent = ''
         try {
+          const codeText = (codeEl?.textContent ?? pre.textContent ?? '').replace(/\n$/, '')
           if (copyRef.current) await copyRef.current(codeText)
           else await navigator.clipboard.writeText(codeText)
         } catch (error) {

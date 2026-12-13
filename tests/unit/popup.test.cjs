@@ -26,6 +26,7 @@ function popupHarness({ needsPermission = true, draft = ' typed question ', turn
     },
     requestAnimationFrame: (callback) => frames.push(callback),
     window: {
+    getSelection: () => null,
     api: {
       config: { get: () => Promise.resolve(config), onChanged: () => () => {} },
       app: { openSettings: () => calls.push(['openSettings']) },

@@ -154,7 +154,13 @@ function PopupCard(): React.JSX.Element {
   // explicit opt-out; never drag someone away from an earlier answer.
   useLayoutEffect(() => {
     const body = bodyRef.current
-    if (body && followingRef.current) body.scrollTop = body.scrollHeight
+    if (!body || !followingRef.current) return
+    const selection = window.getSelection()
+    if (selection && !selection.isCollapsed && body.contains(selection.anchorNode)) {
+      syncFollow()
+      return
+    }
+    body.scrollTop = body.scrollHeight
   }, [store.turns, store.status, draft])
 
   useEffect(() => {
