@@ -101,6 +101,14 @@ body.is-mac .sidebar {
   color: var(--text);
 }
 
+.sidebar__error {
+  padding: 10px 18px;
+  color: var(--danger);
+  background: var(--danger-soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .sidebar__foot {
   display: flex;
   align-items: center;

@@ -186,7 +186,7 @@ export function Field({
   secret = false
 }: {
   value: string
-  onCommit: (v: string) => void
+  onCommit: (v: string) => void | Promise<unknown>
   multiline?: boolean
   mono?: boolean
   placeholder?: string
@@ -210,11 +210,18 @@ export function Field({
     }
   }, [value])
 
-  const commit = (): void => {
+  const commit = async (): Promise<void> => {
     const v = localRef.current
     if (v !== lastSent.current) {
       lastSent.current = v
-      onCommitRef.current(v)
+      try {
+        await onCommitRef.current(v)
+      } catch {
+        // Settings reports the write error. Keep any edits made while saving.
+        if (lastSent.current !== v) return
+        lastSent.current = value
+        setLocal((draft) => draft === v ? value : draft)
+      }
     }
   }
 
@@ -251,10 +258,9 @@ export function Field({
       onChange={(e) => setLocal(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') {
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
           e.preventDefault()
-          commit()
-          ;(e.target as HTMLInputElement).blur()
+          e.currentTarget.blur()
         }
       }}
     />
@@ -271,7 +277,7 @@ export function NumberField({
   disabled
 }: {
   value: number
-  onCommit: (v: number) => void
+  onCommit: (v: number) => Promise<unknown>
   min?: number
   max?: number
   width?: number
@@ -280,8 +286,6 @@ export function NumberField({
 }): React.JSX.Element {
   const [local, setLocal] = useState(String(value))
   const lastSent = useRef(value)
-  const onCommitRef = useRef(onCommit)
-  onCommitRef.current = onCommit
 
   useEffect(() => {
     if (value !== lastSent.current) {
@@ -290,7 +294,7 @@ export function NumberField({
     }
   }, [value])
 
-  const commit = (): void => {
+  const commit = async (): Promise<void> => {
     let n = Number.parseInt(local, 10)
     if (!Number.isFinite(n)) {
       setLocal(String(lastSent.current))
@@ -301,7 +305,13 @@ export function NumberField({
     setLocal(String(n))
     if (n !== lastSent.current) {
       lastSent.current = n
-      onCommitRef.current(n)
+      try {
+        await onCommit(n)
+      } catch {
+        if (lastSent.current !== n) return
+        lastSent.current = value
+        setLocal((draft) => draft === String(n) ? String(value) : draft)
+      }
     }
   }
 
@@ -316,8 +326,8 @@ export function NumberField({
         onChange={(e) => setLocal(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            ;(e.target as HTMLInputElement).blur()
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+            e.currentTarget.blur()
           }
         }}
       />

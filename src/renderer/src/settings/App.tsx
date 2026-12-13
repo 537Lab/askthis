@@ -75,6 +75,7 @@ function Shell({
 }): React.JSX.Element {
   const t = useT()
   const config = useSettingsStore((s) => s.config)
+  const saveFailed = useSettingsStore((s) => s.saveFailed)
 
   if (!config) {
     return <div className="loading-screen" />
@@ -98,6 +99,7 @@ function Shell({
             </button>
           ))}
         </nav>
+        {saveFailed ? <div className="sidebar__error" role="alert">{t('settings.saveFailed')}</div> : null}
         <div className="sidebar__foot">
           <LogoIcon size={12} />
           <span>AskThis</span>

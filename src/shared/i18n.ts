@@ -54,6 +54,7 @@ const zh: Record<string, string> = {
   'popup.markdownCopied': '已复制问答',
 
   /* settings shell */
+  'settings.saveFailed': '设置保存失败，请检查磁盘空间和写入权限后重试。',
   'settings.title': '设置',
   'nav.general': '通用',
   'nav.providers': '模型服务',
@@ -131,6 +132,7 @@ const zh: Record<string, string> = {
   'providers.apiKey.saved': '已保存：{hint}',
   'providers.apiKey.keep': '留空则保持不变；输入新值则覆盖',
   'providers.apiKey.none': '未配置',
+  'providers.apiKey.saveFirst': '请先保存新密钥，再测试连接或获取模型。',
   'providers.apiKey.show': '显示密钥',
   'providers.apiKey.hide': '隐藏密钥',
   'providers.kind': '接口类型',
@@ -148,6 +150,7 @@ const zh: Record<string, string> = {
   'providers.models': '模型',
   'providers.models.add': '添加模型',
   'providers.models.placeholder': '输入要添加的模型 ID',
+  'providers.models.noMatch': '未找到匹配的模型',
   'providers.models.empty': '还没有模型，尝试"获取模型列表"或手动添加',
   'providers.models.reasoning': '推理',
   'providers.models.reasoningHint': '该模型是否支持推理强度控制',
@@ -350,6 +353,7 @@ const en: Record<string, string> = {
   'popup.copyMarkdown': 'Q&A',
   'popup.markdownCopied': 'Copied Q&A',
 
+  'settings.saveFailed': 'Could not save settings. Check disk space and write permissions, then try again.',
   'settings.title': 'Settings',
   'nav.general': 'General',
   'nav.providers': 'Providers',
@@ -424,6 +428,7 @@ const en: Record<string, string> = {
   'providers.apiKey.saved': 'Saved: {hint}',
   'providers.apiKey.keep': 'Leave empty to keep the current key',
   'providers.apiKey.none': 'Not set',
+  'providers.apiKey.saveFirst': 'Save the new key before testing the connection or fetching models.',
   'providers.apiKey.show': 'Show key',
   'providers.apiKey.hide': 'Hide key',
   'providers.kind': 'API type',
@@ -441,6 +446,7 @@ const en: Record<string, string> = {
   'providers.models': 'Models',
   'providers.models.add': 'Add model',
   'providers.models.placeholder': 'Model id to add',
+  'providers.models.noMatch': 'No matching models',
   'providers.models.empty': 'No models yet — try "Fetch models" or add one manually',
   'providers.models.reasoning': 'Reasoning',
   'providers.models.reasoningHint': 'Whether this model accepts a reasoning level control',

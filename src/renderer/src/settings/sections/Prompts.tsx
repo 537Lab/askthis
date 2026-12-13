@@ -30,14 +30,13 @@ export function PromptsSection(): React.JSX.Element {
   }
 
   const duplicate = async (): Promise<void> => {
-    const np: PromptPreset = {
-      ...editing,
-      id: `p-${Math.random().toString(36).slice(2, 8)}`,
-      name: `${editing.name} (copy)`,
-      builtin: false
-    }
-    await patch((latest) => ({ prompts: [...latest.prompts, np] }))
-    setEditingId(np.id)
+    const id = `p-${Math.random().toString(36).slice(2, 8)}`
+    await patch((latest) => {
+      const original = latest.prompts.find((p) => p.id === editing.id)!
+      const copy = { ...original, id, name: `${original.name} (copy)`, builtin: false }
+      return { prompts: [...latest.prompts, copy] }
+    })
+    setEditingId(id)
   }
 
   const remove = async (): Promise<void> => {
@@ -89,7 +88,7 @@ export function PromptsSection(): React.JSX.Element {
           </button>
         </div>
 
-        <div className="prov-detail">
+        <div className="prov-detail" key={editing.id}>
           <div className="form-grid">
             <div>
               <label className="form-field__label">{t('prompts.nameField')}</label>

@@ -85,7 +85,7 @@ export function GeneralSection(): React.JSX.Element {
     <>
       <Section>
         <Row label={t('general.launchAtLogin')}>
-          <Switch checked={config.launchAtLogin} onChange={(v) => void patch({ launchAtLogin: v })} />
+          <Switch checked={config.launchAtLogin} onChange={() => void patch((latest) => ({ launchAtLogin: !latest.launchAtLogin }))} />
         </Row>
         <Row label={t('general.language')}>
           <select
@@ -135,7 +135,7 @@ export function GeneralSection(): React.JSX.Element {
           </Row>
         ) : null}
         <Row label={t('general.hideOnBlur')}>
-          <Switch checked={config.hideOnBlur} onChange={(v) => void patch({ hideOnBlur: v })} />
+          <Switch checked={config.hideOnBlur} onChange={() => void patch((latest) => ({ hideOnBlur: !latest.hideOnBlur }))} />
         </Row>
         <Row label={t('general.windowWidth')}>
           <NumberField
@@ -143,7 +143,7 @@ export function GeneralSection(): React.JSX.Element {
             min={320}
             max={720}
             suffix={t('general.pixels')}
-            onCommit={(v) => void patch({ windowWidth: v })}
+            onCommit={(v) => patch({ windowWidth: v })}
           />
         </Row>
         <Row label={t('general.maxWindowHeight')}>
@@ -152,21 +152,21 @@ export function GeneralSection(): React.JSX.Element {
             min={200}
             max={900}
             suffix={t('general.pixels')}
-            onCommit={(v) => void patch({ maxWindowHeight: v })}
+            onCommit={(v) => patch({ maxWindowHeight: v })}
           />
         </Row>
       </Section>
 
       <Section title={t('general.history')}>
         <Row label={t('general.history.enabled')}>
-          <Switch checked={config.historyEnabled} onChange={(v) => void patch({ historyEnabled: v })} />
+          <Switch checked={config.historyEnabled} onChange={() => void patch((latest) => ({ historyEnabled: !latest.historyEnabled }))} />
         </Row>
         <Row label={t('general.history.limit')}>
           <NumberField
             value={config.historyLimit}
             min={0}
             max={500}
-            onCommit={(v) => void patch({ historyLimit: v })}
+            onCommit={(v) => patch({ historyLimit: v })}
           />
         </Row>
         <Row label={t('general.history.clear')}>

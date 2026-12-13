@@ -70,11 +70,18 @@ test('load and patch responses cannot overwrite a newer config event', async () 
 test('queued edits use the previous saved result and continue after a rejected write', async () => {
   let saved = config(), attempts = 0
   const { store } = storeHarness({ patch: async (patch) => { if (++attempts === 1) throw new Error('disk full'); saved = { ...saved, ...patch }; return saved } })
-  await assert.rejects(store.getState().patch({ theme: 'dark' }), /disk full/)
+  const rejected = store.getState().patch({ theme: 'dark' })
+  const waiting = store.getState().savedConfig()
+  await assert.rejects(rejected, /disk full/)
+  assert.equal(store.getState().saveFailed, true)
+  assert.equal(await waiting, null)
+  assert.equal(await store.getState().savedConfig(), store.getState().config)
   await Promise.all([
     store.getState().patch((latest) => ({ prompts: [...latest.prompts, { id: 'a', name: 'A', system: '', template: '' }] })),
     store.getState().patch((latest) => ({ prompts: latest.prompts.map((p) => p.id === 'q' ? { ...p, name: 'Edited' } : p) }))
   ])
+  assert.equal(store.getState().saveFailed, false)
+  assert.equal(await store.getState().savedConfig(), store.getState().config)
   assert.equal(store.getState().config.prompts.length, 2)
   assert.equal(store.getState().config.prompts[0].name, 'Edited')
 })
@@ -118,6 +125,25 @@ function form(h) {
   return { element, tree: h.render(element.type, element.props) }
 }
 
+test('choosing the active provider opens its form, but browsing other forms does not activate them', async () => {
+  const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx')
+  const cfg = config()
+  cfg.providers.push({ ...cfg.providers[0], id: 'second', name: 'Second', models: [{ id: 'other' }] })
+  await h.store.getState().patch({ providers: cfg.providers })
+  const render = () => h.render(h.module.ProvidersSection)
+  const selected = () => find(render(), el => el.props?.['aria-label'] === 'providers.section.services')
+  selected().props.onChange({ target: { value: 'second' } })
+  await flush()
+  assert.equal(selected().props.value, 'second')
+  assert.equal(h.store.getState().config.activeModelId, 'other')
+  assert.equal(named(render(), 'ProviderForm').props.provider.id, 'second')
+  find(render(), el => el.props?.className === 'prov-list__item').props.onClick()
+  await flush()
+  assert.equal(named(render(), 'ProviderForm').props.provider.id, 'p')
+  assert.equal(selected().props.value, 'second')
+  assert.equal(h.calls.length, 2)
+})
+
 test('rapid provider field commits retain both edits', async () => {
   const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx'), { tree } = form(h)
   named(tree, 'Field', (el) => el.props.value === 'P').props.onCommit('Renamed')
@@ -126,6 +152,47 @@ test('rapid provider field commits retain both edits', async () => {
   const p = h.store.getState().config.providers[0]
   assert.equal(p.name, 'Renamed')
   assert.equal(p.baseUrl, 'http://localhost:5555/v1')
+})
+
+test('connection checks wait for pending edits and skip requests when saving fails', async () => {
+  for (const success of [true, false]) {
+    const write = deferred(), requests = []
+    const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx', {
+      patch: () => write.promise,
+      testProvider: async (id, model) => { requests.push(model); return { ok: true } },
+      fetchModels: async () => { requests.push('models'); return { ok: false } }
+    })
+    const { tree } = form(h)
+    named(tree, 'Field', el => el.props.value === 'http://localhost:1234/v1').props.onCommit('http://localhost:7777/v1')
+    for (const action of ['providers.test', 'providers.fetchModels']) {
+      named(tree, 'Button', el => el.props.children?.[1] === action).props.onClick()
+    }
+    await flush()
+    assert.deepEqual(requests, [])
+    if (success) write.resolve({ ...config(), activeModelId: 'latest' })
+    else write.reject(new Error('disk full'))
+    await flush()
+    assert.deepEqual(requests, success ? ['latest', 'models'] : [])
+    assert.equal(h.slots[3] || h.slots[5], false)
+  }
+})
+
+test('changing endpoint during requests discards old models and test results', async () => {
+  const check = deferred(), list = deferred()
+  const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx', {
+    testProvider: () => check.promise, fetchModels: () => list.promise
+  })
+  const { tree } = form(h)
+  for (const action of ['providers.test', 'providers.fetchModels']) {
+    named(tree, 'Button', el => el.props.children?.[1] === action).props.onClick()
+  }
+  await flush()
+  named(tree, 'Field', el => el.props.value === 'http://localhost:1234/v1').props.onCommit('http://localhost:7777/v1')
+  check.resolve({ ok: true, sample: 'old-server' })
+  list.resolve({ ok: true, models: [{ id: 'old-model' }] })
+  await flush()
+  assert.deepEqual(h.calls.map(p => p.providers[0].baseUrl), ['http://localhost:7777/v1'])
+  assert.deepEqual(h.slots.slice(3, 7), [false, null, false, null])
 })
 
 test('delayed model fetch preserves models edited during the request', async () => {
@@ -187,6 +254,70 @@ test('model search remains clearable when deleting below the search threshold', 
   assert.ok(search)
   search.props.onChange({ target: { value: '' } })
   assert.ok(find(h.render(editor.type, editor.props), (el) => el.props?.className === 'prov-models__row'))
+})
+
+test('empty model search explains no matches and adding a model reveals the added row', async () => {
+  const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx')
+  const editor = named(form(h).tree, 'ModelsEditor')
+  h.slots.length = 0
+  h.slots.push('new-model', 'no-match')
+  const render = () => h.render(editor.type, { ...editor.props, provider: h.store.getState().config.providers[0] })
+  assert.ok(find(render(), el => el.props?.children === 'providers.models.noMatch'))
+  named(render(), 'Button', el => el.props.children === 'providers.models.add').props.onClick()
+  await flush()
+  assert.ok(find(render(), el => el.props?.className === 'prov-models__id' && el.props.children === 'new-model'))
+})
+
+test('IME confirmation leaves key input untouched until a normal Enter', async () => {
+  const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx')
+  const { element } = form(h)
+  h.slots[0] = 'fixture-only'
+  const input = find(h.render(element.type, element.props), el => el.props?.type === 'password')
+  for (const nativeEvent of [{ isComposing: true }, { keyCode: 229 }]) {
+    input.props.onKeyDown({ key: 'Enter', nativeEvent })
+  }
+  await flush()
+  assert.equal(h.calls.length, 0)
+  assert.equal(h.slots[0], 'fixture-only')
+  const draft = h.render(element.type, element.props)
+  assert.ok(find(draft, el => el.props?.children === 'providers.apiKey.saveFirst'))
+  for (const action of ['providers.test', 'providers.fetchModels']) {
+    assert.equal(named(draft, 'Button', el => el.props.children?.[1] === action).props.disabled, true)
+  }
+  input.props.onKeyDown({ key: 'Enter', nativeEvent: {} })
+  await flush()
+  assert.equal(h.calls.length, 1)
+  assert.equal(h.calls[0].secrets.p, 'fixture-only')
+  assert.equal(h.slots[0], '')
+  const saved = h.render(element.type, element.props)
+  assert.equal(find(saved, el => el.props?.children === 'providers.apiKey.saveFirst'), null)
+  for (const action of ['providers.test', 'providers.fetchModels']) {
+    assert.equal(named(saved, 'Button', el => el.props.children?.[1] === action).props.disabled, false)
+  }
+})
+
+test('key save retains the failed draft and never erases newer input on retry', async () => {
+  const retry = deferred()
+  let attempts = 0
+  const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx', {
+    patch: async () => { if (++attempts === 1) throw new Error('disk full'); return retry.promise }
+  })
+  const { element } = form(h)
+  const render = () => h.render(element.type, element.props)
+  const input = () => find(render(), el => el.props?.type === 'password')
+  const save = () => named(render(), 'Button', el => el.props.variant === 'primary')
+  input().props.onChange({ target: { value: 'first' } })
+  save().props.onClick()
+  await flush()
+  assert.equal(input().props.value, 'first')
+  assert.equal(h.store.getState().saveFailed, true)
+  save().props.onClick()
+  input().props.onChange({ target: { value: 'new draft' } })
+  retry.resolve(config())
+  await flush()
+  assert.equal(h.store.getState().saveFailed, false)
+  assert.equal(input().props.value, 'new draft')
+  assert.equal(save().props.children, 'common.save')
 })
 
 test('IME Enter does not add an unfinished model id', async () => {
@@ -312,4 +443,30 @@ test('general settings only report successful history clears after persistence',
   await action().props.onConfirm()
   assert.equal(action().props.label, 'general.history.cleared')
   assert.equal(alertIn(render()), null)
+})
+
+test('duplicate uses the prompt saved by the immediately preceding blur', async () => {
+  const h = componentHarness('src/renderer/src/settings/sections/Prompts.tsx')
+  const tree = h.render(h.module.PromptsSection)
+  named(tree, 'Field', el => el.props.rows === 9).props.onCommit('new system')
+  named(tree, 'Button', el => el.props.children === 'prompts.duplicate').props.onClick()
+  await flush()
+  const [first, copy] = h.store.getState().config.prompts
+  assert.equal(first.system, 'new system')
+  assert.equal(copy.system, first.system)
+  assert.notEqual(copy.id, first.id)
+  const next = h.render(h.module.PromptsSection)
+  const detail = el => el.props?.className === 'prov-detail'
+  assert.equal(find(tree, detail).key, first.id)
+  assert.equal(find(next, detail).key, copy.id)
+})
+
+test('two rapid toggles of history return to the starting preference', async () => {
+  const h = componentHarness('src/renderer/src/settings/sections/General.tsx')
+  const tree = h.render(h.module.GeneralSection)
+  const toggle = named(named(tree, 'Row', el => el.props.label === 'general.history.enabled'), 'Switch')
+  toggle.props.onChange(false)
+  toggle.props.onChange(false)
+  await flush()
+  assert.deepEqual(h.calls.map(p => p.historyEnabled), [false, true])
 })

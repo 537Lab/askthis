@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { ModelInfo, ProviderConfig, ProviderKind, ProviderPreset, PublicProvider, ReasoningStyle } from '@shared/types'
+import type { ModelInfo, ProviderConfig, ProviderKind, ProviderPreset, PublicConfig, PublicProvider, ReasoningStyle } from '@shared/types'
 import { PROVIDER_PRESETS, providerFromPreset } from '@shared/presets'
 import { useT, Section, Row, Button, ConfirmButton, Field, NumberField, Switch, IconButton, Spinner } from '../../shared/ui'
 import { TrashIcon, RefreshIcon, ExternalIcon, CheckIcon, EyeIcon, EyeOffIcon, SearchIcon } from '../../shared/icons'
@@ -43,6 +43,7 @@ export function ProvidersSection(): React.JSX.Element {
             onChange={(e) => {
               const pid = e.target.value
               const p = config.providers.find((x) => x.id === pid)
+              setEditingId(pid)
               void patch({ activeProviderId: pid, activeModelId: p?.models[0]?.id ?? '' })
             }}
           >
@@ -90,7 +91,7 @@ export function ProvidersSection(): React.JSX.Element {
           </select>
         </Row>
         <Row label={t('models.showReasoning')}>
-          <Switch checked={config.showReasoning} onChange={(v) => void patch({ showReasoning: v })} />
+          <Switch checked={config.showReasoning} onChange={() => void patch((latest) => ({ showReasoning: !latest.showReasoning }))} />
         </Row>
         <Row label={t('models.maxTokens')}>
           <NumberField
@@ -98,7 +99,7 @@ export function ProvidersSection(): React.JSX.Element {
             min={64}
             max={32768}
             suffix="tokens"
-            onCommit={(v) => void patch({ maxTokens: v })}
+            onCommit={(v) => patch({ maxTokens: v })}
           />
         </Row>
         <Row label={t('models.temperature')}>
@@ -108,12 +109,9 @@ export function ProvidersSection(): React.JSX.Element {
             value={config.temperature == null ? '' : String(config.temperature)}
             onCommit={(v) => {
               const s = v.trim()
-              if (!s) {
-                void patch({ temperature: null })
-                return
-              }
+              if (!s) return patch({ temperature: null })
               const n = Number.parseFloat(s)
-              if (Number.isFinite(n) && n >= 0 && n <= 2) void patch({ temperature: n })
+              if (Number.isFinite(n) && n >= 0 && n <= 2) return patch({ temperature: n })
             }}
           />
         </Row>
@@ -123,7 +121,7 @@ export function ProvidersSection(): React.JSX.Element {
             min={5}
             max={600}
             suffix={t('models.timeout.desc')}
-            onCommit={(v) => void patch({ requestTimeoutSec: v })}
+            onCommit={(v) => patch({ requestTimeoutSec: v })}
           />
         </Row>
       </Section>
@@ -173,6 +171,17 @@ export function ProvidersSection(): React.JSX.Element {
 
 /* ============================== provider detail form ============================== */
 
+function connection(provider: PublicProvider): string {
+  const { kind, baseUrl, customHeaders, keyHint } = provider
+  return JSON.stringify([kind, baseUrl, customHeaders, keyHint])
+}
+
+function targetModel(config: PublicConfig, provider: PublicProvider): string | undefined {
+  return config.activeProviderId === provider.id && config.activeModelId
+    ? config.activeModelId
+    : provider.models[0]?.id
+}
+
 function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Element {
   const t = useT()
   const config = useSettingsStore((s) => s.config)!
@@ -185,35 +194,48 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
   const [modelsBusy, setModelsBusy] = useState(false)
   const [modelsNote, setModelsNote] = useState<{ ok: boolean; text: string } | null>(null)
 
-  const update = (partial: Partial<ProviderConfig> | ((provider: ProviderConfig) => Partial<ProviderConfig>)): void => {
-    void patch((latest) => ({
+  const savedConfig = useSettingsStore((s) => s.savedConfig)
+  const unsavedKey = !!keyInput.trim()
+  const endpoint = connection(provider)
+  const model = targetModel(config, provider)
+  useEffect(() => setTestNote(null), [endpoint, model])
+  useEffect(() => setModelsNote(null), [endpoint])
+
+  const savedTarget = async () => {
+    const latest = await savedConfig()
+    const current = latest?.providers.find((p) => p.id === provider.id)
+    if (!latest || !current) return
+    return { endpoint: connection(current), model: targetModel(latest, current) }
+  }
+
+  const update = (partial: Partial<ProviderConfig> | ((provider: ProviderConfig) => Partial<ProviderConfig>)) =>
+    patch((latest) => ({
       providers: latest.providers.map((p) => (p.id === provider.id ? { ...p, ...(typeof partial === 'function' ? partial(p) : partial) } : p))
     }))
-  }
 
   const saveKey = async (): Promise<void> => {
     const k = keyInput.trim()
     if (!k) return
-    await patch({ secrets: { [provider.id]: k } as unknown as Record<string, unknown> })
-    setKeyInput('')
+    try {
+      await patch({ secrets: { [provider.id]: k } })
+    } catch {
+      return // The settings banner reports the failure. Keep the draft for retry.
+    }
+    setKeyInput((draft) => draft === keyInput ? '' : draft)
     setShowKey(false)
     setKeySaved(true)
     window.setTimeout(() => setKeySaved(false), 1600)
   }
 
-  const clearKey = async (): Promise<void> => {
-    await patch({ secrets: { [provider.id]: null } as unknown as Record<string, unknown> })
-  }
-
   const test = async (): Promise<void> => {
     setTestBusy(true)
     setTestNote(null)
-    const targetModel =
-      config.activeProviderId === provider.id && config.activeModelId
-        ? config.activeModelId
-        : provider.models[0]?.id
     try {
-      const res = await window.api.config.testProvider(provider.id, targetModel)
+      const target = await savedTarget()
+      if (!target) return
+      const res = await window.api.config.testProvider(provider.id, target.model)
+      const latest = await savedTarget()
+      if (latest?.endpoint !== target.endpoint || latest.model !== target.model) return
       setTestNote(
         res.ok
           ? res.sample
@@ -232,19 +254,19 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
     setModelsBusy(true)
     setModelsNote(null)
     try {
+      const target = await savedTarget()
+      if (!target) return
       const res = await window.api.config.fetchModels(provider.id)
+      if ((await savedTarget())?.endpoint !== target.endpoint) return
       if (!res.ok) {
         setModelsNote({ ok: false, text: t('providers.fetchModels.fail', { msg: res.message ?? '' }) })
         return
       }
-      await patch((latest) => ({
-        providers: latest.providers.map((p) => {
-          if (p.id !== provider.id) return p
-          const existing = new Set(p.models.map((m) => m.id))
-          const added = res.models.filter((m) => !existing.has(m.id))
-          return { ...p, models: [...p.models, ...added] }
-        })
-      }))
+      await update((p) => {
+        const existing = new Set(p.models.map((m) => m.id))
+        const added = res.models.filter((m) => !existing.has(m.id))
+        return { models: [...p.models, ...added] }
+      })
       setModelsNote({ ok: true, text: t('providers.fetchModels.ok', { n: res.models.length }) })
     } catch (err) {
       setModelsNote({ ok: false, text: t('providers.fetchModels.fail', { msg: String(err) }) })
@@ -311,7 +333,7 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
             }
             onChange={(e) => setKeyInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') void saveKey()
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) void saveKey()
             }}
           />
           <IconButton
@@ -320,11 +342,11 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
           >
             {showKey ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
           </IconButton>
-          <Button size="sm" variant="primary" disabled={!keyInput.trim()} onClick={() => void saveKey()}>
-            {keySaved ? t('common.saved') : t('common.save')}
+          <Button size="sm" variant="primary" disabled={!unsavedKey} onClick={() => void saveKey()}>
+            {keySaved && !keyInput ? t('common.saved') : t('common.save')}
           </Button>
           {provider.hasKey ? (
-            <Button size="sm" onClick={() => void clearKey()}>
+            <Button size="sm" onClick={() => void patch({ secrets: { [provider.id]: null } })}>
               {t('common.delete')}
             </Button>
           ) : null}
@@ -332,11 +354,11 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
       </div>
 
       <div className="form-actions">
-        <Button size="sm" onClick={() => void test()} disabled={testBusy}>
+        <Button size="sm" onClick={() => void test()} disabled={testBusy || unsavedKey}>
           {testBusy ? <Spinner size={11} /> : null}
           {t('providers.test')}
         </Button>
-        {testNote ? (
+        {unsavedKey ? <span className="at-hint">{t('providers.apiKey.saveFirst')}</span> : testNote ? (
           <span className={`at-hint ${testNote.ok ? 'at-hint--ok' : 'at-hint--err'}`}>
             {testNote.text}
           </span>
@@ -357,7 +379,7 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
           <label className="form-field__label" style={{ margin: 0 }}>
             {t('providers.models')}
           </label>
-          <Button size="sm" onClick={() => void fetchModels()} disabled={modelsBusy}>
+          <Button size="sm" onClick={() => void fetchModels()} disabled={modelsBusy || unsavedKey}>
             {modelsBusy ? <Spinner size={11} /> : <RefreshIcon size={11} />}
             {t('providers.fetchModels')}
           </Button>
@@ -369,7 +391,7 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
           onChange={(change) => update((p) => ({ models: change(p.models) }))}
           onActivateModel={(modelId) => void patch({ activeProviderId: provider.id, activeModelId: modelId })}
         />
-        {modelsNote ? (
+        {!unsavedKey && modelsNote ? (
           <div className={`form-hint ${modelsNote.ok ? 'at-hint--ok' : 'at-hint--err'}`}>
             {modelsNote.text}
           </div>
@@ -458,6 +480,7 @@ function ModelsEditor({
   const add = (): void => {
     const id = draft.trim()
     if (!id) return
+    if (filter.trim()) setFilter(id)
     if (provider.models.some((m) => m.id === id)) {
       setDraft('')
       return
@@ -484,6 +507,8 @@ function ModelsEditor({
         ) : null}
         {provider.models.length === 0 ? (
           <div className="prov-models__empty">{t('providers.models.empty')}</div>
+        ) : visibleModels.length === 0 ? (
+          <div className="prov-models__empty">{t('providers.models.noMatch')}</div>
         ) : (
           <div className="prov-models__list">
             {visibleModels.map((m) => {
