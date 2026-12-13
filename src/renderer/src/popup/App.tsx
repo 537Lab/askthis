@@ -326,6 +326,7 @@ function PopupCard(): React.JSX.Element {
         ) : null}
 
         <div className="body" ref={bodyRef} hidden={!hasTurns && !store.needsPermission}
+          style={{ maxHeight: maxH }}
           onScroll={syncFollow}
           onClick={(event) => {
             // Opening a disclosure is a request to read here, even before a scroll event.
