@@ -244,18 +244,22 @@ export function HistorySection(): React.JSX.Element {
 
   return (
     <>
-      {!config.historyEnabled ? (
-        <div className="banner">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+      <Section title={t('nav.history')}>
+        {config.historyLimit === 0 ? (
+          <div className="banner" role="status" style={{ margin: 0, borderRadius: 0 }}>
+            {t(config.historyEnabled ? 'history.zeroLimitNotice' : 'history.disabledZeroLimitNotice')}
+          </div>
+        ) : !config.historyEnabled ? (
+          <div
+            className="banner"
+            style={{ margin: 0, borderRadius: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+          >
             <span>{t('history.disabledNotice')}</span>
             <Button size="sm" variant="primary" onClick={() => void patch({ historyEnabled: true })}>
               {t('general.history.enabled')}
             </Button>
           </div>
-        </div>
-      ) : null}
-
-      <Section title={t('nav.history')}>
+        ) : null}
         {actionError && (!actionError.id || actionError.id === selected?.id) ? (
           <div className="banner" role="alert">{t(actionError.key)}</div>
         ) : null}

@@ -122,6 +122,8 @@ const zh: Record<string, string> = {
   'history.selectedCount': '已选',
   'history.selectEntry': '选择记录',
   'history.exported': '已开始导出',
+  'history.zeroLimitNotice': '「保留条数」为 0，新查询不会保存。可在「通用」中调高。',
+  'history.disabledZeroLimitNotice': '「保存查询历史」已关闭，保留条数为 0。请在「通用」中开启保存并调高条数。',
   'history.disabledNotice': '当前已关闭「保存查询历史」，不会记录新的查询。',
 
   /* providers */
@@ -434,6 +436,8 @@ const en: Record<string, string> = {
   'history.selectedCount': 'Selected',
   'history.selectEntry': 'Select entry',
   'history.exported': 'Export started',
+  'history.zeroLimitNotice': '“Entries to keep” is 0. Increase it in General to save new queries.',
+  'history.disabledZeroLimitNotice': 'History is off. In General, turn on “Save query history” and set “Entries to keep” above 0.',
   'history.disabledNotice': 'Query history is currently disabled — new queries will not be recorded.',
 
   'providers.section.active': 'Active',
