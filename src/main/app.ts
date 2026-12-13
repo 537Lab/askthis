@@ -264,6 +264,16 @@ export class AskThisApp {
   /** 从历史记录重新在速查卡片中打开对话以便继续追问 */
   private async reopenHistoryEntry(entry: HistoryEntry): Promise<boolean> {
     ++this.quickLookGeneration
+    const win = this.popup.ensureCreated(rendererEntry('popup'), preloadPath())
+    const wasVisible = this.popup.isVisible()
+    // A saved snapshot can lag behind the live answer and has no draft.
+    if (wasVisible && this.session?.id === (entry.sessionId || entry.id) && !win.webContents.isLoading()) {
+      win.show()
+      win.focus()
+      this.startEscMonitor()
+      return true
+    }
+
     const cfg = this.store.get()
     if (entry.promptId && cfg.prompts.some((p) => p.id === entry.promptId)) {
       this.store.patch({ activePromptId: entry.promptId })
@@ -279,8 +289,6 @@ export class AskThisApp {
     )
     this.session = session
 
-    const win = this.popup.ensureCreated(rendererEntry('popup'), preloadPath())
-    const wasVisible = this.popup.isVisible()
     this.popup.show(wasVisible)
     win.show()
     win.focus()

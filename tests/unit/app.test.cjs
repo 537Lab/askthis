@@ -17,8 +17,8 @@ function appHarness({ trusted = false, mode = 'auto', capture = { text: '', sour
     './services/permissions': { getAccessibilityStatus: () => ({ trusted }) },
     './services/selection': { captureText: async () => { calls.push('capture'); return capture } },
     './services/session': { QuerySession: class {
-      static fromHistory(deps, entry) { return new this(deps, { text: entry.question }) }
-      constructor(deps, captured) { this.sourceText = captured.text; this.truncated = false }
+      static fromHistory(deps, entry) { return new this(deps, { text: entry.question }, entry.sessionId || entry.id) }
+      constructor(deps, captured, id) { this.id = id; this.sourceText = captured.text; this.truncated = false }
       dispose() { calls.push('dispose') }
       start() { calls.push('start') }
     } },
@@ -357,13 +357,33 @@ test('store change syncs theme, popup bounds, and broadcasts ConfigChanged to bo
   ])
 })
 
+test('continuing the visible conversation keeps its request and draft, canceling a pending capture', async () => {
+  const h = appHarness({ mode: 'clipboard' })
+  const entry = { id: 'row', sessionId: 'session', question: 'resume' }
+  await h.app.reopenHistoryEntry(entry)
+  const current = h.app.session
+  h.calls.length = 0
+  const capture = h.app.openQuickLook()
+  assert.equal(await h.app.reopenHistoryEntry(entry), true)
+  await capture
+  assert.equal(h.app.session, current)
+  assert.deepEqual(h.calls, ['capture', 'show', 'focus', 'monitor'])
+  assert.equal(h.sent.length, 1, 'a second activation would clear the draft')
+
+  h.app.popup.hide()
+  await h.app.reopenHistoryEntry(entry)
+  assert.notEqual(h.app.session, current)
+  assert.equal(h.sent.length, 2)
+})
+
 test('only the latest history click may activate while the popup loads', async () => {
   const h = appHarness()
   h.win.webContents.isLoading = () => true
-  const first = h.app.reopenHistoryEntry({ question: 'first' })
-  const last = h.app.reopenHistoryEntry({ question: 'last' })
+  const first = h.app.reopenHistoryEntry({ id: 'first', question: 'first' })
+  const last = h.app.reopenHistoryEntry({ id: 'last', question: 'last' })
+  const repeated = h.app.reopenHistoryEntry({ id: 'last', question: 'last' })
   h.win.webContents.emit('did-finish-load')
-  assert.deepEqual(await Promise.all([first, last]), [false, true])
+  assert.deepEqual(await Promise.all([first, last, repeated]), [false, false, true])
   assert.deepEqual(h.sent.map(payload => payload.text), ['last'])
 })
 
