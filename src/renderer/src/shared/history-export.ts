@@ -11,7 +11,7 @@ export function getHistoryExportEntries(
     : visibleEntries
 }
 
-function closeOpenFence(text: string): string {
+export function closeOpenFence(text: string): string {
   if (!/```|~~~/.test(text)) return text
   // An unfinished fence consumes the next separator as part of the code.
   const last = marked.lexer(text + '\n\n---').at(-1)

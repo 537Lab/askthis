@@ -3,7 +3,7 @@ import type { HistoryEntry, HistoryTurn } from '@shared/types'
 import { useT, Section, Button, ConfirmButton } from '../../shared/ui'
 import { SearchIcon, CopyIcon, CheckIcon, DownloadIcon } from '../../shared/icons'
 import { Markdown } from '../../shared/markdown'
-import { formatHistoryAsMarkdown, getHistoryExportEntries } from '../../shared/history-export'
+import { closeOpenFence, formatHistoryAsMarkdown, getHistoryExportEntries } from '../../shared/history-export'
 import { useSettingsStore } from '../store'
 
 export function HistorySection(): React.JSX.Element {
@@ -376,7 +376,7 @@ export function HistorySection(): React.JSX.Element {
                     size="sm"
                     onClick={() => {
                       const fullText = turnsOf(selected)
-                        .map((item) => item.a)
+                        .map(({ a }, i, turns) => i === turns.length - 1 ? a : closeOpenFence(a))
                         .join('\n\n---\n\n')
                       void copyText(selected.id, fullText)
                     }}

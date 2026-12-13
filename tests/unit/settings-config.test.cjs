@@ -387,13 +387,27 @@ const alertIn = (tree) => find(tree, (el) => el.props?.role === 'alert')
 
 async function historyHarness(api = {}) {
   const h = componentHarness('src/renderer/src/settings/sections/History.tsx')
+  h.window.clearTimeout = () => {}
   h.window.api.history = { list: async () => historyRows, onChanged: () => () => {}, ...api }
   const render = () => h.render(h.module.HistorySection)
   render()
   h.effects[0]()
   await flush()
-  return { render, api: h.window.api.history }
+  return { render, api: h.window.api.history, navigator: h.navigator }
 }
+
+test('copying history closes interrupted code only before another answer', async () => {
+  const first = { q: 'SQL?', a: '~~~sql\nSELECT * FROM', incomplete: true }
+  const last = { q: 'Continue', a: 'Try this:\n\n```sql\nSELECT * FROM students', incomplete: true }
+  for (const turns of [[first], [first, last]]) {
+    const { render, navigator } = await historyHarness({ list: async () => [{ ...historyRows[0], turns }] })
+    let text
+    navigator.clipboard = { writeText: async value => { text = value } }
+    named(render(), 'Button', el => el.props.children?.[1]?.props?.role === 'status').props.onClick()
+    await flush()
+    assert.equal(text, turns.length === 1 ? first.a : first.a + '\n~~~\n\n---\n\n' + last.a)
+  }
+})
 
 test('failed history mutations show an error and leave rows available for retry', async () => {
   const fail = async () => { throw new Error('disk full') }
