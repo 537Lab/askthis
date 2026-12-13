@@ -50,6 +50,7 @@ export class QuerySession {
   private started = false
   private historyRowId?: string
   private startsWithFollowUp = false
+  private readonly fromClipboardFallback: boolean
   private rawTextLength: number
   /** The latest question and the completed context preceding it. */
   private currentQuestion: SessionQuestion | null = null
@@ -63,6 +64,7 @@ export class QuerySession {
   ) {
     this.id = sessionId || randomUUID()
     this.source = capture.source
+    this.fromClipboardFallback = capture.source === 'clipboard' && deps.store.get().selectionMode !== 'clipboard'
     this.rawTextLength = capture.text.length
     this.sourceText =
       capture.text.length > MAX_INPUT_CHARS ? capture.text.slice(0, MAX_INPUT_CHARS) : capture.text
@@ -354,8 +356,8 @@ export class QuerySession {
         restoredPartial = undefined
       }
       if (ctrl.signal.aborted) {
-        // Stopping an automatic lookup before its first word still leaves the selection in view.
-        if (question.initial && this.source === 'selection' && !this.messages.length && !question.partial?.answer) {
+        // Before the first word, only deliberate input should carry into a follow-up.
+        if (question.initial && !this.fromClipboardFallback && !this.messages.length && !question.partial?.answer) {
           question.partial = { content: userContent }
         }
         this.deps.emit({ type: 'aborted', requestId: reqId, restoredPartial })

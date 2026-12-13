@@ -29,9 +29,11 @@ function harness(stream, {
   entry,
   history,
   historyEnabled = true,
+  selectionMode = 'auto',
   capture = { text: 'Q1', source: 'selection' }
 } = {}) {
   const config = {
+    selectionMode,
     providers: [{ id: 'local', baseUrl: 'http://127.0.0.1:8080/v1' }],
     activeProviderId: 'local',
     activeModelId: 'model',
@@ -640,6 +642,25 @@ test('stopping before the first text keeps the selection only in live follow-ups
   assert.deepEqual(h.writes[0].turns, [{ q: followUp.content, a: 'A2' }])
   assert.deepEqual(h.writes[0].userContents, [followUp.content])
 })
+
+for (const mode of ['manual', 'clipboard', 'auto']) {
+  test(`early stop preserves deliberate input but excludes clipboard fallback (${mode})`, async () => {
+    const capture = mode === 'manual' ? { text: '', source: 'none' } : { text: 'Q1', source: 'clipboard' }
+    const h = harness(async (opts, call) => {
+      if (call === 1) h.session.stop()
+      else opts.onDelta('text', 'A2')
+      return {}
+    }, { capture, selectionMode: mode })
+    const first = capture.text ? h.session.start() : h.session.submit('Q1')
+    h.config.selectionMode = mode === 'clipboard' ? 'auto' : 'clipboard'
+    await first
+    assert.equal(h.events.at(-1).type, 'aborted')
+    await h.session.submit('Q2')
+    const followUp = { role: 'user', content: 'Q2' }
+    assert.deepEqual(chat(h.requests[1]), mode === 'auto' ? [followUp] : [firstExchange[0], followUp])
+    assert.deepEqual(h.writes[0].turns, [{ q: 'Q2', a: 'A2' }])
+  })
+}
 
 test('a follow-up can continue a stopped selection without saving the partial turn', async () => {
   const h = harness(async (opts, call) => {
