@@ -535,6 +535,7 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
       if (seq === copySeq.current) setCopyError(String(error))
     }
   }
+  const waiting = active && !a ? <span className="waiting" role="status"><Spinner size={12} />{t('popup.thinking')}</span> : null
   const isLongSource = q.length > 260 || q.split('\n').length > 5
   const totalTokens =
     usage?.totalTokens ??
@@ -562,9 +563,9 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
         </div>
       </div> : null}
       {showReasoning && reasoning ? <details className="reason">
-        <summary>{t('popup.reasoning')}</summary><div className="reason__body">{reasoning}</div>
-      </details> : null}
-      {active && !a ? <div className="waiting" role="status"><Spinner size={12} /><span>{t('popup.thinking')}</span></div> : null}
+        <summary>{waiting ?? t('popup.reasoning')}</summary>
+        <div className="reason__body">{reasoning}</div>
+      </details> : waiting}
       {a ? (
         <Markdown
           className="turn__a"
