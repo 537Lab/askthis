@@ -85,14 +85,14 @@ html, body { background: transparent; overflow: hidden; }
 .turn__error { margin-top: 8px; font-size: 12.5px; color: var(--danger); background: var(--danger-soft); border-radius: 8px; padding: 9px 11px; line-height: 1.6; }
 .turn__note { margin-top: 7px; font-size: 11.5px; color: var(--popup-muted); }
 .turn__note--truncated { margin: 0 0 10px; }
-.cursor { display: inline-block; width: 5px; height: 12px; background: var(--accent); animation: at-blink 1s steps(1) infinite; vertical-align: text-bottom; border-radius: 2px; margin: 2px 0 0 2px; }
-@keyframes at-blink { 50% { opacity: 0; } }
-
-.turn__actions { display: flex; align-items: center; gap: 3px; margin: 10px 0 -3px; min-height: 28px; opacity: .58; transition: opacity .15s ease; }
-.turn:hover .turn__actions, .turn__actions:focus-within { opacity: 1; }
-.turn__action { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 4px 7px; border: 0; border-radius: 6px; background: none; color: var(--popup-muted); font: inherit; font-size: 11px; cursor: pointer; }
+.cursor, .turn__actions { display: flex; align-items: center; gap: 3px; margin: 10px 0 -3px; min-height: 28px; color: var(--popup-muted); font-size: 11px; white-space: nowrap; }
+.cursor { gap: 7px; }
+.turn__action { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 4px 7px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .turn__action:hover { color: var(--text); background: var(--bg-hover); }
-.turn__time { margin-left: auto; font-size: 10px; color: var(--popup-muted); font-variant-numeric: tabular-nums; }
+.turn__time { margin-left: auto; overflow: hidden; text-overflow: ellipsis; font-size: 10px; font-variant-numeric: tabular-nums; }
+@media (max-width: 380px) {
+  .turn__action { padding-inline: 3px; gap: 3px; }
+}
 .recovery { display: flex; gap: 6px; padding-top: 10px; }
 
 .composer { flex: none; padding: 11px 12px 10px; border-top: 1px solid var(--border); background: var(--bg-softer); }

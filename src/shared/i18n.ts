@@ -50,7 +50,7 @@ const zh: Record<string, string> = {
   'popup.pin': '固定卡片（⌘P）',
   'popup.unpin': '取消固定',
   'popup.fontSize': '正文字号',
-  'popup.copyMarkdown': 'Q&A',
+  'popup.copyMarkdown': '复制问答',
   'popup.markdownCopied': '已复制问答',
 
   /* settings shell */
@@ -350,7 +350,7 @@ const en: Record<string, string> = {
   'popup.pin': 'Pin card (⌘P)',
   'popup.unpin': 'Unpin card',
   'popup.fontSize': 'Font size',
-  'popup.copyMarkdown': 'Q&A',
+  'popup.copyMarkdown': 'Copy Q&A',
   'popup.markdownCopied': 'Copied Q&A',
 
   'settings.saveFailed': 'Could not save settings. Check disk space and write permissions, then try again.',

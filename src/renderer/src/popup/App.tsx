@@ -3,7 +3,7 @@ import type { UiLocale } from '@shared/i18n'
 import { resolveLocale } from '@shared/i18n'
 import { usePopupStore, type PopupStatus, type Turn } from './state'
 import { LocaleProvider, useT, Button, IconButton, Spinner } from '../shared/ui'
-import { CloseIcon, CopyIcon, CheckIcon, StopIcon, LockIcon, LogoIcon, RefreshIcon, GearIcon, PinIcon } from '../shared/icons'
+import { CloseIcon, CopyIcon, CheckIcon, MessageIcon, StopIcon, LockIcon, LogoIcon, RefreshIcon, GearIcon, PinIcon } from '../shared/icons'
 import { Markdown } from '../shared/markdown'
 import type { CaptureSource, PublicConfig, ReasoningLevel } from '@shared/types'
 
@@ -502,24 +502,21 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
   const { q, a, reasoning, error, stopped, incomplete, elapsedMs, usage } = turn
   const isLast = status !== undefined
   const active = status === 'waiting' || status === 'streaming'
-  const [copied, setCopied] = useState(false)
-  const [copiedMd, setCopiedMd] = useState(false)
+  const [copied, setCopied] = useState<'answer' | 'qa' | null>(null)
   const [copyError, setCopyError] = useState('')
   const [sourceExpanded, setSourceExpanded] = useState(false)
   const copyTimer = useRef<number | undefined>(undefined)
   const copySeq = useRef(0)
-  const copy = async (text: string, markdown: boolean): Promise<void> => {
+  const copy = async (text: string, kind: 'answer' | 'qa'): Promise<void> => {
     const seq = ++copySeq.current
     window.clearTimeout(copyTimer.current)
-    setCopied(false)
-    setCopiedMd(false)
+    setCopied(null)
     setCopyError('')
     try {
       await window.api.popup.copy(text)
       if (seq !== copySeq.current) return
-      setCopied(!markdown)
-      setCopiedMd(markdown)
-      copyTimer.current = window.setTimeout(() => { setCopied(false); setCopiedMd(false) }, 1600)
+      setCopied(kind)
+      copyTimer.current = window.setTimeout(() => setCopied(null), 1600)
     } catch (error) {
       if (seq === copySeq.current) setCopyError(String(error))
     }
@@ -530,9 +527,10 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
     (usage?.promptTokens != null || usage?.completionTokens != null
       ? (usage?.promptTokens ?? 0) + (usage?.completionTokens ?? 0)
       : undefined)
+  const stats = elapsedMs == null ? '' : formatMs(elapsedMs) +
+    (totalTokens != null && totalTokens > 0 ? ` · ${totalTokens} tok` : '')
   useEffect(() => {
-    setCopied(false)
-    setCopiedMd(false)
+    setCopied(null)
     setCopyError('')
     return () => { ++copySeq.current; window.clearTimeout(copyTimer.current) }
   }, [a])
@@ -562,22 +560,30 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
           copiedLabel={t('popup.codeCopied')}
         />
       ) : null}
-      {active && a ? <span className="cursor" aria-label={t('popup.answering')} /> : null}
+      {active && a ? <div className="cursor" role="status"><Spinner size={12} />{t('popup.answering')}</div> : null}
       {error ? <div className="turn__error" role="alert">{localizeError(error, t)}</div> : null}
       {turn.reverted ? <div className="turn__note">{t('popup.previousAnswer')}</div> : null}
       {incomplete ? <div className="turn__note">{t('popup.incomplete')}</div> : null}
       {stopped ? <div className="turn__note">{t('err.ABORTED')}</div> : null}
       {!active && (a || status === 'done') ? <div className="turn__actions">
-        {a ? <button className="turn__action" aria-label={t('popup.copy')} onClick={() => copy(a, false)}>{copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}<span>{copied ? t('popup.copied') : t('popup.copy')}</span></button> : null}
-        {a && q ? <button className="turn__action" aria-label={t('popup.copyMarkdown')} onClick={() => copy(`**Q:**\n${q}\n\n**A:**\n${a}`, true)}>{copiedMd ? <CheckIcon size={12} /> : <CopyIcon size={12} />}<span>{copiedMd ? t('popup.markdownCopied') : t('popup.copyMarkdown')}</span></button> : null}
-        {isLast && !error ? <button className="turn__action" aria-label={t('popup.regenerate')} onClick={() => window.api.popup.regenerate()}><RefreshIcon size={12} /><span>{t('popup.regenerate')}</span></button> : null}
-        {elapsedMs != null ? (
-          <span className="turn__time">
-            {totalTokens != null && totalTokens > 0
-              ? `${formatMs(elapsedMs)} · ${totalTokens} tok`
-              : formatMs(elapsedMs)}
-          </span>
+        {a ? (
+          <button className="turn__action" aria-label={t('popup.copy')} onClick={() => copy(a, 'answer')}>
+            {copied === 'answer' ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+            <span>{copied === 'answer' ? t('popup.copied') : t('popup.copy')}</span>
+          </button>
         ) : null}
+        {a && q ? (
+          <button className="turn__action" aria-label={t('popup.copyMarkdown')} onClick={() => copy(`**Q:**\n${q}\n\n**A:**\n${a}`, 'qa')}>
+            {copied === 'qa' ? <CheckIcon size={12} /> : <MessageIcon size={12} />}
+            <span>{copied === 'qa' ? t('popup.markdownCopied') : t('popup.copyMarkdown')}</span>
+          </button>
+        ) : null}
+        {isLast && !error ? (
+          <button className="turn__action" aria-label={t('popup.regenerate')} onClick={() => window.api.popup.regenerate()}>
+            <RefreshIcon size={12} /><span>{t('popup.regenerate')}</span>
+          </button>
+        ) : null}
+        {stats ? <span className="turn__time" title={stats}>{stats}</span> : null}
       </div> : null}
       {copyError ? <div role="alert" className="turn__error">{copyError}</div> : null}
     </section>
