@@ -1,5 +1,4 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { UiLocale } from '@shared/i18n'
 import { resolveLocale } from '@shared/i18n'
 import { usePopupStore, type PopupStatus, type Turn } from './state'
 import { LocaleProvider, useT, Button, IconButton, Spinner } from '../shared/ui'
@@ -9,9 +8,7 @@ import type { CaptureSource, PublicConfig, ReasoningLevel } from '@shared/types'
 
 export function App(): React.JSX.Element {
   const config = usePopupStore((s) => s.config)
-  const [locale, setLocale] = useState<UiLocale>(() =>
-    resolveLocale('system', typeof navigator !== 'undefined' ? navigator.language : 'zh-CN')
-  )
+  const locale = resolveLocale(config?.locale ?? 'system', navigator.language)
   useEffect(() => {
     const pending: Array<{ channel: 'text' | 'reasoning'; delta: string }> = []
     let frameId = 0
@@ -46,9 +43,6 @@ export function App(): React.JSX.Element {
       unConfig()
     }
   }, [])
-  useEffect(() => {
-    if (config) setLocale(resolveLocale(config.locale, navigator.language))
-  }, [config])
   return <LocaleProvider locale={locale}><PopupCard /></LocaleProvider>
 }
 
@@ -84,16 +78,7 @@ function PopupCard(): React.JSX.Element {
   const modelText = rawModel + (rawModel && level && level !== 'off' ? ` · ${t(`level.${level}`)}` : '')
   const modelLabel = activePrompt?.name && modelText ? `${activePrompt.name} · ${modelText}` : (activePrompt?.name || modelText)
   const last = store.turns[store.turns.length - 1]
-  const keyContextRef = useRef({
-    switcherOpen,
-    pinned,
-    busy,
-    hasTurns,
-    lastAnswer: last?.a ?? '',
-    prompts: cfg?.prompts ?? [],
-    fontSize
-  })
-  keyContextRef.current = {
+  const keyContext = {
     switcherOpen,
     pinned,
     busy,
@@ -102,6 +87,8 @@ function PopupCard(): React.JSX.Element {
     prompts: cfg?.prompts ?? [],
     fontSize
   }
+  const keyContextRef = useRef(keyContext)
+  keyContextRef.current = keyContext
   const closeSwitcher = (): void => {
     setSwitcherOpen(false)
     switcherButtonRef.current?.focus()
@@ -147,13 +134,7 @@ function PopupCard(): React.JSX.Element {
     setActionError('')
     setCopyNotice(undefined)
     composingRef.current = false
-    if (!usePopupStore.getState().question) {
-      const id = window.setTimeout(() => {
-        if (!keyContextRef.current.switcherOpen) inputRef.current?.focus()
-      }, 80)
-      return () => window.clearTimeout(id)
-    }
-    return undefined
+    if (!usePopupStore.getState().question) inputRef.current?.focus()
   }, [store.activationSeq])
 
   useLayoutEffect(() => {

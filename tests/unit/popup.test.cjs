@@ -106,6 +106,7 @@ test('permission warning is non-blocking: composer exists and receives activatio
   assert.ok(h.input, 'manual composer must remain available without Accessibility')
   h.refs[1].current = { style: {}, scrollHeight: 26, focus: () => h.calls.push(['focus']) }
   h.effects.forEach((effect) => effect())
+  assert.ok(h.calls.some(([action]) => action === 'focus'), 'focus before delayed callbacks')
   h.timers.forEach((callback) => callback())
   assert.ok(h.calls.some(([action]) => action === 'focus'))
   h.input.props.onKeyDown({ key: 'Enter', nativeEvent: { isComposing: false }, preventDefault() {} })
@@ -145,7 +146,7 @@ test('holding Enter through completion preserves the draft until a fresh press',
 test('a width change reflows the existing draft in both directions within the height cap', () => {
   const h = popupHarness({ needsPermission: false })
   const shell = { children: [], clientWidth: 500, scrollHeight: 200 }
-  const input = { style: {}, scrollHeight: 48 }
+  const input = { style: {}, scrollHeight: 48, focus() {} }
   h.find((el) => el.props?.['data-status']).props.ref.current = shell
   h.input.props.ref.current = input
   h.effects.forEach((effect) => effect())
@@ -260,7 +261,7 @@ test('a completed empty or reasoning-only response can regenerate without an emp
 test('small window caps reserve room for header and controls instead of clipping drafts', () => {
   const h = popupHarness({ config: { maxWindowHeight: 200 } })
   const style = {}
-  h.refs[1].current = { style, scrollHeight: 300 }
+  h.refs[1].current = { style, scrollHeight: 300, focus() {} }
   h.effects.forEach((effect) => effect())
   assert.ok(parseInt(style.height) <= 32)
   assert.equal(h.input.props.style.maxHeight, 30)
