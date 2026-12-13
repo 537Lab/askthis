@@ -636,6 +636,11 @@ export function t(
   return s
 }
 
+export function localizeError(message: string, translate: (key: string) => string): string {
+  const key = message === 'request timed out' ? 'err.TIMEOUT' : `err.${message}`
+  return Object.hasOwn(zh, key) ? translate(key) : message
+}
+
 export function resolveLocale(pref: string, systemLocale: string): UiLocale {
   if (pref === 'zh-CN' || pref === 'en-US') return pref
   return systemLocale.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US'

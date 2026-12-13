@@ -74,7 +74,7 @@ export async function testProvider(
         signal
       )
       const json = (await res.json()) as any
-      if (json?.error) throw new AIError(String(json.error.message ?? 'API error'))
+      if (json?.error) throw providerError(json.error, provider)
       if (!Array.isArray(json?.content)) throw new AIError('Invalid model response')
       const blocks: any[] = json.content
       const textBlock = blocks.find((b) => b?.type === 'text' && typeof b.text === 'string' && b.text)
@@ -98,7 +98,7 @@ export async function testProvider(
       signal
     )
     const json = (await res.json()) as any
-    if (json?.error) throw new AIError(String(json.error.message ?? 'API error'))
+    if (json?.error) throw providerError(json.error, provider)
     const msg = json?.choices?.[0]?.message
     if (!msg || typeof msg !== 'object' || Array.isArray(msg)) throw new AIError('Invalid model response')
     const sample: string =
@@ -111,7 +111,7 @@ export async function testProvider(
       sample: sample.slice(0, 80)
     }
   } catch (err) {
-    return { ok: false, message: errorMessage(signal.aborted ? toNetworkError(err, signal) : err), latencyMs: Date.now() - started }
+    return { ok: false, message: errorMessage(err, signal, provider.baseUrl), latencyMs: Date.now() - started }
   }
 }
 
@@ -132,12 +132,9 @@ export async function fetchModels(
       headers,
       signal
     })
-    if (!res.ok) {
-      const detail = await safeReadText(res, signal)
-      throw new AIError(`HTTP ${res.status}`, detail)
-    }
+    await checkResponse(res, url, signal)
     const json = (await res.json()) as any
-    if (json?.error) throw new AIError(String(json.error.message ?? 'API error'))
+    if (json?.error) throw providerError(json.error, provider)
     const list: any[] | undefined = Array.isArray(json?.data)
       ? json.data
       : Array.isArray(json?.models)
@@ -159,7 +156,7 @@ export async function fetchModels(
     const models: ModelInfo[] = Array.from(byId.values()).sort((a, b) => a.id.localeCompare(b.id))
     return { ok: true, models }
   } catch (err) {
-    return { ok: false, models: [], message: errorMessage(signal.aborted ? toNetworkError(err, signal) : err) }
+    return { ok: false, models: [], message: errorMessage(err, signal, provider.baseUrl) }
   }
 }
 
@@ -209,17 +206,7 @@ async function streamOpenAICompatible(opts: StreamOptions, signal: AbortSignal):
       if (!json || typeof json !== 'object' || Array.isArray(json)) {
         throw new AIError('Invalid streaming response: expected an object')
       }
-      if (json.error) {
-        const errMsg = String(json.error.message ?? 'API error')
-        const classified = classifyAIError(undefined, errMsg, provider.baseUrl, json.error.code ?? json.error.type)
-        throw new AIError(
-          errMsg,
-          JSON.stringify(json.error).slice(0, 500),
-          undefined,
-          classified.code || undefined,
-          classified.retryable
-        )
-      }
+      if (json.error) throw providerError(json.error, provider)
       const choice = json.choices?.[0]
       const delta = choice?.delta ?? choice?.message
       if (delta) {
@@ -333,17 +320,8 @@ async function streamAnthropic(opts: StreamOptions, signal: AbortSignal): Promis
         }
         case 'message_stop':
           return { usage, incomplete: hitTokenLimit }
-        case 'error': {
-          const errMsg = String(json.error?.message ?? 'API error')
-          const classified = classifyAIError(undefined, errMsg, provider.baseUrl, json.error?.type ?? json.error?.code)
-          throw new AIError(
-            errMsg,
-            JSON.stringify(json.error ?? {}).slice(0, 500),
-            undefined,
-            classified.code || undefined,
-            classified.retryable
-          )
-        }
+        case 'error':
+          throw providerError(json.error ?? {}, provider)
       }
     }
   } catch (err) {
@@ -365,31 +343,7 @@ async function requestStream(
   body: Record<string, unknown>,
   signal: AbortSignal
 ): Promise<Response> {
-  let res: Response
-  try {
-    res = await net.fetch(url, {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-      body: JSON.stringify(body),
-      signal
-    })
-  } catch (err) {
-    throw toNetworkError(err, signal, url)
-  }
-  if (!res.ok) {
-    const detail = await safeReadText(res, signal)
-    let apiCode: string | undefined
-    let message = `HTTP ${res.status}`
-    try {
-      const parsed = JSON.parse(detail)
-      message = String(parsed?.error?.message ?? parsed?.message ?? message).slice(0, 300)
-      apiCode = parsed?.error?.code ?? parsed?.error?.type
-    } catch {
-      /* keep the HTTP code */
-    }
-    const classified = classifyAIError(res.status, message, url, apiCode)
-    throw new AIError(message, detail.slice(0, 800), res.status, classified.code || undefined, classified.retryable)
-  }
+  const res = await postJson(url, { ...headers, Accept: 'text/event-stream' }, body, signal)
   if (!res.body) throw new AIError('Empty response body')
   return res
 }
@@ -411,21 +365,31 @@ async function postJson(
   } catch (err) {
     throw toNetworkError(err, signal, url)
   }
-  if (!res.ok) {
-    const detail = await safeReadText(res, signal)
-    let apiCode: string | undefined
-    let message = `HTTP ${res.status}`
-    try {
-      const parsed = JSON.parse(detail)
-      message = String(parsed?.error?.message ?? parsed?.message ?? message).slice(0, 300)
-      apiCode = parsed?.error?.code ?? parsed?.error?.type
-    } catch {
-      /* keep the HTTP code */
-    }
-    const classified = classifyAIError(res.status, message, url, apiCode)
-    throw new AIError(message, detail.slice(0, 800), res.status, classified.code || undefined, classified.retryable)
-  }
+  await checkResponse(res, url, signal)
   return res
+}
+
+function providerError(error: { message?: string; code?: string; type?: string }, provider: ProviderConfig): AIError {
+  const message = String(error.message ?? 'API error')
+  const code = provider.kind === 'anthropic' ? error.type ?? error.code : error.code ?? error.type
+  const failure = classifyAIError(undefined, message, provider.baseUrl, code)
+  return new AIError(message, JSON.stringify(error).slice(0, 500), undefined, failure.code || undefined, failure.retryable)
+}
+
+async function checkResponse(res: Response, url: string, signal: AbortSignal): Promise<void> {
+  if (res.ok) return
+  const detail = await safeReadText(res, signal)
+  let apiCode: string | undefined
+  let message = `HTTP ${res.status}`
+  try {
+    const parsed = JSON.parse(detail)
+    message = String(parsed?.error?.message ?? parsed?.message ?? message).slice(0, 300)
+    apiCode = parsed?.error?.code ?? parsed?.error?.type
+  } catch {
+    /* keep the HTTP code */
+  }
+  const classified = classifyAIError(res.status, message, url, apiCode)
+  throw new AIError(message, detail.slice(0, 800), res.status, classified.code || undefined, classified.retryable)
 }
 
 function toNetworkError(err: unknown, signal: AbortSignal, baseUrl = ''): Error {
@@ -676,11 +640,9 @@ async function safeReadText(res: Response, signal: AbortSignal): Promise<string>
   }
 }
 
-function errorMessage(err: unknown): string {
-  if (err instanceof AIError) return err.message
-  if (err instanceof Error) {
-    if (err.name === 'TimeoutError') return 'request timed out'
-    return err.message
-  }
-  return String(err)
+function errorMessage(err: unknown, signal: AbortSignal, baseUrl: string): string {
+  if (signal.aborted || (err instanceof Error && err.name === 'TimeoutError')) return 'request timed out'
+  if (err instanceof AIError) return err.code ?? err.message
+  const message = err instanceof Error ? err.message : String(err)
+  return classifyAIError(undefined, message, baseUrl).code || message
 }

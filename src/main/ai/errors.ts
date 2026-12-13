@@ -44,11 +44,11 @@ export function classifyAIError(
   }
 
   const msg = rawMessage.toLowerCase()
-  const isLocal = LOCAL_PROVIDER_URL.test(baseUrl)
-  if (isLocal && /econnrefused|connection refused|fetch failed/.test(msg)) {
+  const refused = /econnrefused|connection[ _]refused|fetch failed/.test(msg)
+  if (refused && LOCAL_PROVIDER_URL.test(baseUrl)) {
     return { code: 'LOCAL_SERVER_OFFLINE', retryable: false }
   }
-  if (/enotfound|econnreset|etimedout|econnrefused|err_proxy|fetch failed|network|socket/.test(msg)) {
+  if (refused || /enotfound|econnreset|etimedout|err_proxy|network|socket/.test(msg)) {
     return { code: 'NETWORK_ERROR', retryable: true }
   }
   return { code: '', retryable: false }

@@ -14,7 +14,6 @@ function popupHarness({ needsPermission = true, draft = ' typed question ', turn
   const { App } = loadSource('src/renderer/src/popup/App.tsx', {
     react: { ...React, useEffect: (effect) => effects.push(effect), useLayoutEffect: (effect) => effects.push(effect), useRef: (initial) => { const i = refCursor++; return refs[i] ??= { current: initial } }, useState: (initial) => { const i = cursor++; if (!(i in cells)) cells[i] = i === 0 && initial === '' ? draft : typeof initial === 'function' ? initial() : initial; return [cells[i], (value) => { cells[i] = typeof value === 'function' ? value(cells[i]) : value }] } },
     './state': { usePopupStore },
-    '@shared/i18n': { resolveLocale: () => 'en-US' },
     '../shared/ui': { useT: () => (key) => key, LocaleProvider: empty, Button: empty, IconButton: empty, Spinner: empty },
     '../shared/icons': { CloseIcon: empty, CopyIcon: empty, CheckIcon: empty, StopIcon: empty, LockIcon: empty, LogoIcon: empty, GearIcon: empty, RefreshIcon: empty, PinIcon: empty },
     '../shared/markdown': { Markdown: empty }

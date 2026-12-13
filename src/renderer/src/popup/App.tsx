@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { resolveLocale } from '@shared/i18n'
+import { localizeError, resolveLocale } from '@shared/i18n'
 import { usePopupStore, type PopupStatus, type Turn } from './state'
 import { LocaleProvider, useT, Button, IconButton, Spinner } from '../shared/ui'
 import { CloseIcon, CopyIcon, CheckIcon, MessageIcon, StopIcon, LockIcon, LogoIcon, RefreshIcon, GearIcon, PinIcon } from '../shared/icons'
@@ -663,27 +663,6 @@ function PermissionCard(): React.JSX.Element {
   )
 }
 
-const ERROR_TOKENS = [
-  'CONTENT_FILTERED',
-  'EMPTY_RESPONSE',
-  'NO_PROVIDER',
-  'NO_MODEL',
-  'NO_API_KEY',
-  'AUTH_FAILED',
-  'INSUFFICIENT_QUOTA',
-  'ENDPOINT_OR_MODEL_NOT_FOUND',
-  'RATE_LIMITED',
-  'UPSTREAM_UNAVAILABLE',
-  'LOCAL_SERVER_OFFLINE',
-  'NETWORK_ERROR',
-  'TIMEOUT',
-  'NEEDS_PERMISSION'
-] as const
-function localizeError(msg: string, t: (key: string, vars?: Record<string, string | number>) => string): string {
-  if ((ERROR_TOKENS as readonly string[]).includes(msg)) return t(`err.${msg}`)
-  if (msg === 'request timed out') return t('err.TIMEOUT')
-  return msg
-}
 function needsSettings(msg: string | null | undefined): boolean {
   return (
     msg === 'NO_PROVIDER' ||

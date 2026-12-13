@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ModelInfo, ProviderConfig, ProviderKind, ProviderPreset, PublicConfig, PublicProvider, ReasoningStyle } from '@shared/types'
+import { localizeError } from '@shared/i18n'
 import { LOCAL_PROVIDER_URL, PROVIDER_PRESETS, providerFromPreset } from '@shared/presets'
 import { useT, Section, Row, Button, ConfirmButton, Field, NumberField, Switch, IconButton, Spinner } from '../../shared/ui'
 import { TrashIcon, RefreshIcon, ExternalIcon, EyeIcon, EyeOffIcon, SearchIcon } from '../../shared/icons'
@@ -248,7 +249,7 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
           ? res.sample
             ? { ok: true, text: t('providers.test.okSample', { ms: res.latencyMs ?? 0, sample: res.sample }) }
             : { ok: true, text: t('providers.test.ok', { ms: res.latencyMs ?? 0 }) }
-          : { ok: false, text: t('providers.test.fail', { msg: res.message }) }
+          : { ok: false, text: t('providers.test.fail', { msg: localizeError(res.message, t) }) }
       )
     } catch (err) {
       setTestNote({ ok: false, text: t('providers.test.fail', { msg: String(err) }) })
@@ -266,7 +267,7 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
       const res = await window.api.config.fetchModels(provider.id)
       if ((await savedTarget())?.endpoint !== target.endpoint) return
       if (!res.ok) {
-        setModelsNote({ ok: false, text: t('providers.fetchModels.fail', { msg: res.message ?? '' }) })
+        setModelsNote({ ok: false, text: t('providers.fetchModels.fail', { msg: localizeError(res.message ?? '', t) }) })
         return
       }
       await update((p) => {

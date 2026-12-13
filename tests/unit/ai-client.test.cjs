@@ -226,6 +226,34 @@ test('stream network errors retain the local provider context', async () => {
     (error) => error.code === 'LOCAL_SERVER_OFFLINE' && error.retryable === false)
 })
 
+test('Chromium connection refusal gives the same diagnosis in a query and in setup', async () => {
+  const api = client(async () => { throw new Error('net::ERR_CONNECTION_REFUSED') })
+  for (const [base, code] of [['http://127.0.0.1:11434/v1', 'LOCAL_SERVER_OFFLINE'], ['https://example.test', 'NETWORK_ERROR']]) {
+    const target = provider('openai-compatible', base)
+    await assert.rejects(api.streamChat(options({ provider: target })),
+      error => error.code === code && error.retryable === (code === 'NETWORK_ERROR'))
+    assert.equal((await api.testProvider({ provider: target, model: 'm' })).message, code)
+    assert.equal((await api.fetchModels({ provider: target })).message, code)
+  }
+})
+
+test('setup classifies API failures like chat and keeps details of unknown errors', async () => {
+  for (const [status, code, expected] of [
+    [401, 'invalid_api_key', 'AUTH_FAILED'],
+    [429, 'rate_limit_exceeded', 'RATE_LIMITED'],
+    [400, 'invalid_request_error', 'This model requires a different endpoint'],
+    [200, 'insufficient_quota', 'INSUFFICIENT_QUOTA']
+  ]) {
+    const api = client(async () => Response.json({
+      error: { message: 'This model requires a different endpoint', code }
+    }, { status }))
+    const target = provider()
+    await assert.rejects(api.streamChat(options()), error => (error.code ?? error.message) === expected)
+    assert.equal((await api.testProvider({ provider: target, model: 'm' })).message, expected)
+    assert.equal((await api.fetchModels({ provider: target })).message, expected)
+  }
+})
+
 test('request endpoints can share a base URL configured as a full endpoint', () => {
   const { openaiUrl, anthropicUrl } = client(async () => {})
   assert.equal(openaiUrl('https://api.example.test/v1/chat/completions/', 'models'), 'https://api.example.test/v1/models')
