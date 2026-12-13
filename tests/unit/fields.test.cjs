@@ -64,3 +64,22 @@ for (const [name, value, draft] of [['Field', 'saved-url', 'changed-url'], ['Num
     }
   })
 }
+
+test('NumberField never shortens a history limit by saving only a numeric prefix', async () => {
+  let local
+  const { NumberField } = loadSource('src/renderer/src/shared/ui.tsx', {
+    react: { ...React, useEffect() {}, useRef: current => ({ current }),
+      useState: () => [local, v => { local = v }] }
+  })
+  const writes = []
+  for (const [draft, expected] of [
+    ['1,000', 60], ['1.5', 60], ['12 items', 60], ['0x10', 60], [' ', 60],
+    [' 150 ', 150], ['501', 500], ['0', 0]
+  ]) {
+    local = draft
+    const field = NumberField({ value: 60, min: 0, max: 500, onCommit: async n => writes.push(n) })
+    await field.props.children[0].props.onBlur()
+    assert.equal(local, String(expected), draft)
+  }
+  assert.deepEqual(writes, [150, 500, 0])
+})

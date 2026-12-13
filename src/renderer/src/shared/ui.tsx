@@ -296,7 +296,7 @@ export function NumberField({
   }, [value])
 
   const commit = async (): Promise<void> => {
-    let n = Number.parseInt(local, 10)
+    let n = /^\d+$/.test(local.trim()) ? Number(local) : NaN
     if (!Number.isFinite(n)) {
       setLocal(String(lastSent.current))
       return
