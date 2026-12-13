@@ -164,6 +164,31 @@ test('testing and switching to an inactive provider use its last selected model'
   assert.equal(h.store.getState().config.activeModelId, 'b')
 })
 
+test('activating through the top selector uses the model offered by the open form', async () => {
+  const { getPreset, providerFromPreset } = loadSource('src/shared/presets.ts')
+  const provider = providerFromPreset(getPreset('openai'))
+  const second = provider.models[1]
+  const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx', {
+    fetchModels: async () => ({ ok: true, models: [second] })
+  })
+  await h.store.getState().patch({ providers: [...config().providers, provider] })
+  const section = () => h.render(h.module.ProvidersSection)
+  find(section(), el => el.props?.className === 'prov-list__item').props.onClick()
+  const editing = section()
+  const choose = find(editing, el => el.props?.['aria-label'] === 'providers.section.services')
+  const element = named(editing, 'ProviderForm')
+  h.slots.length = 0
+  const tree = h.render(element.type, element.props)
+  named(tree, 'Button', el => el.props.children?.[1] === 'providers.fetchModels').props.onClick()
+  await flush()
+  h.effects.length = 0
+  h.render(element.type, element.props)
+  h.effects.forEach(effect => effect())
+  choose.props.onChange({ target: { value: provider.id } })
+  await flush()
+  assert.equal(h.store.getState().config.activeModelId, second.id)
+})
+
 test('fetched models mark matching rows and guide testing without activating or reordering', async () => {
   const { getPreset, providerFromPreset } = loadSource('src/shared/presets.ts')
   const provider = providerFromPreset(getPreset('openai'))

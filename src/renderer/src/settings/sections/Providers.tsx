@@ -16,6 +16,7 @@ export function ProvidersSection(): React.JSX.Element {
     config.activeProviderId || config.providers[0]?.id || ''
   )
   const [adding, setAdding] = useState(false)
+  const formModel = useRef<string | undefined>(undefined)
 
   const editing = config.providers.find((p) => p.id === editingId) ?? config.providers[0]
   const activeProvider = config.providers.find((p) => p.id === config.activeProviderId)
@@ -45,7 +46,8 @@ export function ProvidersSection(): React.JSX.Element {
               const pid = e.target.value
               const p = config.providers.find((x) => x.id === pid)
               setEditingId(pid)
-              void patch({ activeProviderId: pid, activeModelId: p?.lastModelId ?? p?.models[0]?.id ?? '' })
+              const preview = pid === editing?.id ? formModel.current : undefined
+              void patch({ activeProviderId: pid, activeModelId: preview ?? p?.lastModelId ?? p?.models[0]?.id ?? '' })
             }}
           >
             {config.providers.length === 0 ? (
@@ -152,7 +154,7 @@ export function ProvidersSection(): React.JSX.Element {
           </div>
           <div className="prov-detail">
             {editing ? (
-              <ProviderForm key={editing.id} provider={editing} />
+              <ProviderForm key={editing.id} provider={editing} formModel={formModel} />
             ) : (
               <div className="at-hint" style={{ padding: 12 }}>
                 {t('providers.empty.message')}
@@ -182,7 +184,10 @@ function connection(provider: PublicProvider): string {
   return JSON.stringify([kind, baseUrl, customHeaders, keyHint])
 }
 
-function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Element {
+function ProviderForm({ provider, formModel }: {
+  provider: PublicProvider
+  formModel: React.RefObject<string | undefined>
+}): React.JSX.Element {
   const t = useT()
   const config = useSettingsStore((s) => s.config)!
   const patch = useSettingsStore((s) => s.patch)
@@ -209,6 +214,7 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
     return p.models[0]?.id
   }
   const model = targetModel(config, provider)
+  useLayoutEffect(() => { formModel.current = model }, [formModel, model])
   const testNote = testResult?.model === model ? testResult : null
   useEffect(() => setTestResult(null), [endpoint, model])
   useEffect(() => setModelsNote(null), [endpoint])
