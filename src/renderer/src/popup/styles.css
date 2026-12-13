@@ -102,8 +102,8 @@ html, body { background: transparent; overflow: hidden; }
 .turn__note--truncated { margin: 0 0 10px; }
 .cursor, .turn__actions { display: flex; align-items: center; gap: 3px; margin: 10px 0 -3px; min-height: 28px; color: var(--popup-muted); font-size: 11px; white-space: nowrap; }
 .cursor { gap: 7px; }
-/* Reserve one line for the first row as the Markdown separator becomes a header. */
-.turn__a:has(+ .cursor) > table:last-child:not(:has(td)) { padding-bottom: 1lh; }
+/* Allow for the first row's text and cell padding while only the header is visible. */
+.turn__a:has(+ .cursor) > table:last-child:not(:has(td)) { padding-bottom: 2em; }
 .turn__action { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 4px 7px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .turn__action:hover { color: var(--text); background: var(--bg-hover); }
 .turn__time { margin-left: auto; overflow: hidden; text-overflow: ellipsis; font-size: 10px; font-variant-numeric: tabular-nums; }
