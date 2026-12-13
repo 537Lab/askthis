@@ -115,6 +115,21 @@ test('permission warning is non-blocking: composer exists and receives activatio
 })
 
 
+test('continuing history focuses the composer while a fresh selection leaves focus alone', () => {
+  const { usePopupStore } = loadSource('src/renderer/src/popup/state.ts')
+  for (const restored of [false, true]) {
+    usePopupStore.getState().applyActivate({
+      text: 'Q', source: 'selection', autoQuery: !restored,
+      restoredTurns: restored ? [{ q: 'Q', a: 'A' }] : undefined
+    })
+    const h = popupHarness()
+    Object.assign(h.state, usePopupStore.getState())
+    h.input.props.ref.current = { style: {}, scrollHeight: 26, focus: () => h.calls.push('focus') }
+    h.effects.forEach((effect) => effect())
+    assert.deepEqual(h.calls, restored ? ['focus'] : [])
+  }
+})
+
 test('a manually started conversation uses follow-up semantics after its first turn', () => {
   const h = popupHarness({ needsPermission: false, turns: [{ q: 'typed', a: 'answer' }], status: 'done' })
   assert.equal(h.input.props.placeholder, 'popup.ask.placeholder')

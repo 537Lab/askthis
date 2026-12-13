@@ -134,7 +134,8 @@ function PopupCard(): React.JSX.Element {
     setActionError('')
     setCopyNotice(undefined)
     composingRef.current = false
-    if (!usePopupStore.getState().question) inputRef.current?.focus()
+    // An activation with a completed turn is a history continuation.
+    if (!store.question || store.completed) inputRef.current?.focus()
   }, [store.activationSeq])
 
   useLayoutEffect(() => {
