@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { HistoryEntry, HistoryTurn } from '@shared/types'
 import { useT, Section, Button, ConfirmButton } from '../../shared/ui'
 import { SearchIcon, CopyIcon, CheckIcon, DownloadIcon } from '../../shared/icons'
-import { Markdown } from '../../shared/markdown'
+import { Markdown, renderSafeMarkdown } from '../../shared/markdown'
 import { closeOpenFence, formatHistoryAsMarkdown, getHistoryExportEntries } from '../../shared/history-export'
 import { useSettingsStore } from '../store'
 
@@ -62,18 +62,40 @@ export function HistorySection(): React.JSX.Element {
   }, [entries])
 
   const q = query.trim().toLowerCase()
+  const rendered = useMemo(() => new Map<string, string>(), [entries])
   const filtered = useMemo(() => {
     if (!q) return entries
+    // Strip inline delimiters only to narrow the candidates. Verify actual text
+    // before matching, so identifiers such as user_id keep their underscores.
+    const needle = q.replace(/[*_`~[\]]/g, '')
+    const literal = q.match(/[*_`~[\]]+/)?.[0]
+    const matchesAnswer = (answer: string): boolean => {
+      const raw = answer.toLowerCase()
+      if (raw.includes(q)) return true
+      if (q.length < 2 || !/[*_`~[]/.test(raw)) return false
+      if (literal && !raw.includes(literal)) return false
+      let visible = rendered.get(answer)
+      if (visible === undefined) {
+        const plain = raw.replace(/\]\((?:[^()\n]|\([^()\n]*\))*\)|[*_`~[\]]/g, '')
+        if (!plain.includes(needle)) return false
+        const template = document.createElement('template')
+        template.innerHTML = renderSafeMarkdown(answer)
+        for (const br of template.content.querySelectorAll('br')) br.replaceWith('\n')
+        visible = template.content.textContent.toLowerCase()
+        rendered.set(answer, visible)
+      }
+      return visible.includes(q)
+    }
     return entries.filter((item) => {
       if (item.question.toLowerCase().includes(q)) return true
-      if (item.answer.toLowerCase().includes(q)) return true
       if (item.model.toLowerCase().includes(q)) return true
       if (item.promptName?.toLowerCase().includes(q)) return true
+      if (matchesAnswer(item.answer)) return true
       return item.turns?.some(
-        (turn) => turn.q.toLowerCase().includes(q) || turn.a.toLowerCase().includes(q)
+        (turn) => turn.q.toLowerCase().includes(q) || (turn.a !== item.answer && matchesAnswer(turn.a))
       )
     })
-  }, [entries, q])
+  }, [entries, q, rendered])
 
   const selectedIndex = Math.max(0, filtered.findIndex((e) => e.id === selectedId))
   const selected = filtered[selectedIndex]
@@ -92,28 +114,47 @@ export function HistorySection(): React.JSX.Element {
         if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT
         const el = node as Element
         if (el.matches('.at-code-bar, math')) return NodeFilter.FILTER_REJECT
-        return el.matches('.math-inline, .math-block') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP
+        return el.matches('.math-inline, .math-block, br, .history-turn__q, .history-turn__a')
+          ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP
       }
     })
+    // Map strings spanning inline styles back to the original text nodes.
+    const runs: { node: Text; offset: number }[] = []
+    let text = ''
+    const flush = (): void => {
+      let i = 0
+      const at = (index: number) => {
+        while (i + 1 < runs.length && runs[i + 1].offset <= index) i++
+        return runs[i]
+      }
+      for (const hit of text.matchAll(pattern)) {
+        const end = hit.index + hit[0].length
+        const from = at(hit.index), to = at(end - 1)
+        const range = new Range()
+        range.setStart(from.node, hit.index - from.offset)
+        range.setEnd(to.node, end - to.offset)
+        matches.push(range)
+      }
+      text = ''
+      runs.length = 0
+    }
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (node instanceof HTMLElement) {
-        if (node.title.toLowerCase().includes(q)) {
-          const range = new Range()
-          // TeX commands can render as symbols. Prefer a matching visible token when possible.
-          const token = Array.from(node.querySelectorAll('mi, mn, mo, mtext'))
-            .find((el) => el.textContent.toLowerCase().includes(q))
-          range.selectNodeContents(token ?? node)
-          matches.push(range)
-        }
+      if (node instanceof Text) {
+        runs.push({ node, offset: text.length })
+        text += node.data
         continue
       }
-      for (const hit of node.textContent!.matchAll(pattern)) {
+      flush()
+      if (node instanceof HTMLElement && node.title.toLowerCase().includes(q)) {
         const range = new Range()
-        range.setStart(node, hit.index)
-        range.setEnd(node, hit.index + hit[0].length)
+        // TeX commands can render as symbols. Prefer a matching visible token when possible.
+        const token = Array.from(node.querySelectorAll('mi, mn, mo, mtext'))
+          .find((el) => el.textContent.toLowerCase().includes(q))
+        range.selectNodeContents(token ?? node)
         matches.push(range)
       }
     }
+    flush()
     if (!matches.length) return
     CSS.highlights.set('history-match', new Highlight(...matches))
     return () => { CSS.highlights.delete('history-match') }

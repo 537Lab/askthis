@@ -33,7 +33,7 @@ FIXTURES = [
      'model': 'fixture-cache', 'promptName': '中文学习笔记'},
     {'id': 'e2e-index', 'ts': 1797088140000, 'source': 'manual',
      'question': '数据库索引如何帮助查询？',
-     'answer': '索引通过有序结构进行二分定位，减少扫描的数据量。',
+     'answer': '索引通过**有序结构**进行二分定位，减少扫描的数据量。例如按 `user_id` 查询，参见[索引说明](https://example.org/index_(database))中的示例。',
      'model': 'fixture-index', 'promptName': '中文学习笔记'},
     {'id': 'e2e-transaction', 'ts': 1797088080000, 'source': 'manual',
      'question': '事务为什么要保证原子性？',
@@ -197,6 +197,13 @@ def exercise(settings, process, artifacts, report):
         'document.querySelector(".sidebar__item[data-tab=history]").textContent.includes("历史")') is True)
     matches('缓存', [0])
     matches('二分定位', [1])
+    for phrase in ('参见索引说明中的示例', '通过有序结构进行二分定位', '按 user_id 查询'):
+        matches(phrase, [1])
+        check('highlight the rendered phrase ' + phrase, settings.evaluate(
+            '''[...(CSS.highlights.get("history-match") || [])].map(range => range.toString())''') == [phrase])
+    matches('按 userid 查询', [])
+    matches('**有序结构**', [1])
+    matches('example.org/index', [1])
     matches('FIXTURE-TRANSACTION', [2])
     matches('不存在的学习条目', [])
     check('no-result search disables export', settings.evaluate('window.__historyTest.exportButton().disabled') is True)
