@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { localizeError, resolveLocale } from '@shared/i18n'
 import { usePopupStore, type PopupStatus, type Turn } from './state'
 import { LocaleProvider, useT, Button, IconButton, Spinner } from '../shared/ui'
@@ -262,6 +262,11 @@ function PopupCard(): React.JSX.Element {
     setShowLatest(!followingRef.current)
   }
 
+  const regenerate = useCallback(() => {
+    window.api.popup.regenerate()
+    inputRef.current?.focus()
+  }, [])
+
   const submit = (): void => {
     const text = draft.trim()
     if (!text || composingRef.current || ['waiting', 'streaming'].includes(usePopupStore.getState().status)) return
@@ -337,14 +342,15 @@ function PopupCard(): React.JSX.Element {
           {store.needsPermission ? <PermissionCard /> : null}
           {store.truncated && hasTurns ? <div className="turn__note turn__note--truncated">{t('popup.truncated')}</div> : null}
           {store.turns.map((turn, i) => (
-            <TurnView key={`${store.activationSeq}:${i}`} turn={turn} first={i === 0}
+            <TurnView key={`${store.activationSeq}:${i}`} turn={turn} first={i === 0} onRegenerate={regenerate}
               source={i === 0 ? store.questionSource : null}
               status={i === store.turns.length - 1 ? store.status : undefined} showReasoning={cfg?.showReasoning ?? true} />
           ))}
           {store.historySaveFailed ? <div className="turn__error" role="alert">{t('popup.historySaveFailed')}</div> : null}
           {store.status === 'error' && hasTurns ? (
             <div className="recovery">
-              <Button size="sm" onClick={() => window.api.popup.regenerate()}>{t('popup.retry')}</Button>
+              <button type="button" className="at-btn at-btn--sm"
+                onMouseDown={(event) => event.preventDefault()} onClick={regenerate}>{t('popup.retry')}</button>
               {needsSettings(last?.error) ? <Button size="sm" onClick={() => window.api.app.openSettings()}>{t('popup.noKey.action')}</Button> : null}
             </div>
           ) : null}
@@ -527,12 +533,13 @@ function QuickSwitcher({
   )
 }
 
-const TurnView = memo(function TurnView({ turn, first, source, status, showReasoning }: {
+const TurnView = memo(function TurnView({ turn, first, source, status, showReasoning, onRegenerate }: {
   turn: Turn
   first: boolean
   source: CaptureSource | null
   status?: PopupStatus
   showReasoning: boolean
+  onRegenerate: () => void
 }): React.JSX.Element {
   const t = useT()
   const { q, a, reasoning, error, stopped, incomplete, elapsedMs, usage } = turn
@@ -646,7 +653,8 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
           </button>
         ) : null}
         {isLast && !error ? (
-          <button className="turn__action" aria-label={t('popup.regenerate')} onClick={() => window.api.popup.regenerate()}>
+          <button className="turn__action" aria-label={t('popup.regenerate')}
+            onMouseDown={(event) => event.preventDefault()} onClick={onRegenerate}>
             <RefreshIcon size={12} /><span>{t('popup.regenerate')}</span>
           </button>
         ) : null}

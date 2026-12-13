@@ -12,7 +12,8 @@ function popupHarness({ needsPermission = true, draft = ' typed question ', turn
   usePopupStore.getState = () => state
   const empty = () => null
   const { App } = loadSource('src/renderer/src/popup/App.tsx', {
-    react: { ...React, useEffect: (effect) => effects.push(effect), useLayoutEffect: (effect) => effects.push(effect), useRef: (initial) => { const i = refCursor++; return refs[i] ??= { current: initial } }, useState: (initial) => { const i = cursor++; if (!(i in cells)) cells[i] = i === 0 && initial === '' ? draft : typeof initial === 'function' ? initial() : initial; return [cells[i], (value) => { cells[i] = typeof value === 'function' ? value(cells[i]) : value }] } },
+    react: { ...React, useCallback: (fn) => refs[refCursor++] ??= fn,
+      useEffect: (effect) => effects.push(effect), useLayoutEffect: (effect) => effects.push(effect), useRef: (initial) => { const i = refCursor++; return refs[i] ??= { current: initial } }, useState: (initial) => { const i = cursor++; if (!(i in cells)) cells[i] = i === 0 && initial === '' ? draft : typeof initial === 'function' ? initial() : initial; return [cells[i], (value) => { cells[i] = typeof value === 'function' ? value(cells[i]) : value }] } },
     './state': { usePopupStore },
     '../shared/ui': { useT: () => (key) => key, LocaleProvider: empty, Button: empty, IconButton: empty, Spinner: empty },
     '../shared/icons': { CloseIcon: empty, CopyIcon: empty, CheckIcon: empty, StopIcon: empty, LockIcon: empty, LogoIcon: empty, GearIcon: empty, RefreshIcon: empty, PinIcon: empty },
@@ -239,6 +240,22 @@ test('composer offers an explicit send action and contextual stop while busy', (
     stop.props.onClick()
     assert.deepEqual(busy.calls, [['keep-caret'], ['stop'], ['focus']])
     assert.notEqual(stop.key, send.key, 'releasing Stop as the response ends must not click Send')
+  }
+})
+
+test('retry actions avoid interrupting composition and return keyboard focus to the draft', () => {
+  for (const status of ['done', 'error']) {
+    const h = popupHarness({ turns: [{ q: 'Q', a: 'A', error: status === 'error' ? 'NO_MODEL' : null }], status })
+    h.input.props.ref.current = { focus: () => h.calls.push(['focus']) }
+    const turn = h.find((el) => el.type?.name === 'TurnView')
+    const button = status === 'done'
+      ? h.inTree(turn.type(turn.props), (el) => el.props?.['aria-label'] === 'popup.regenerate')
+      : h.find((el) => el.props?.children === 'popup.retry')
+    const down = new Event('mousedown', { cancelable: true })
+    button.props.onMouseDown?.(down)
+    assert.equal(down.defaultPrevented, true)
+    button.props.onClick()
+    assert.deepEqual(h.calls, [['regenerate'], ['focus']])
   }
 })
 
