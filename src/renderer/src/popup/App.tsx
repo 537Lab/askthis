@@ -13,25 +13,14 @@ export function App(): React.JSX.Element {
     resolveLocale('system', typeof navigator !== 'undefined' ? navigator.language : 'zh-CN')
   )
   useEffect(() => {
-    let pending: Array<{ channel: 'text' | 'reasoning'; delta: string }> = []
+    const pending: Array<{ channel: 'text' | 'reasoning'; delta: string }> = []
     let frameId = 0
     const flush = (): void => {
-      if (frameId) {
-        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frameId)
-        else window.clearTimeout(frameId)
-        frameId = 0
-      }
       if (!pending.length) return
-      const batch = pending
-      pending = []
-      usePopupStore.getState().applyDeltas?.(batch)
-    }
-    const scheduleFlush = (): void => {
-      if (frameId) return
-      frameId =
-        typeof requestAnimationFrame === 'function'
-          ? requestAnimationFrame(() => flush())
-          : window.setTimeout(() => flush(), 0)
+      cancelAnimationFrame(frameId)
+      frameId = 0
+      usePopupStore.getState().applyDeltas(pending)
+      pending.length = 0
     }
 
     const un = window.api.popup.onActivate((payload) => {
@@ -40,21 +29,21 @@ export function App(): React.JSX.Element {
       void window.api.config.get().then((cfg) => usePopupStore.getState().setConfig(cfg))
     })
     const unEvents = window.api.popup.onQueryEvent((event) => {
-      if (event.type === 'delta' && typeof usePopupStore.getState().applyDeltas === 'function') {
-        pending.push({ channel: event.channel, delta: event.delta })
-        scheduleFlush()
+      if (event.type === 'delta') {
+        pending.push(event)
+        if (!frameId) frameId = requestAnimationFrame(flush)
         return
       }
       flush()
       usePopupStore.getState().applyEvent(event)
     })
-    const unConfig = window.api.config?.onChanged?.((cfg) => usePopupStore.getState().setConfig(cfg))
+    const unConfig = window.api.config.onChanged((cfg) => usePopupStore.getState().setConfig(cfg))
     void window.api.config.get().then((cfg) => usePopupStore.getState().setConfig(cfg))
     return () => {
       flush()
       un()
       unEvents()
-      unConfig?.()
+      unConfig()
     }
   }, [])
   useEffect(() => {
@@ -556,12 +545,13 @@ function TurnView({ turn, first, source, isLast, status, showReasoning }: {
       ) : null}
       {active && a ? <span className="cursor" aria-label={t('popup.answering')} /> : null}
       {error ? <div className="turn__error" role="alert">{localizeError(error, t)}</div> : null}
+      {turn.reverted ? <div className="turn__note">{t('popup.previousAnswer')}</div> : null}
       {incomplete ? <div className="turn__note">{t('popup.incomplete')}</div> : null}
       {stopped ? <div className="turn__note">{t('err.ABORTED')}</div> : null}
       {!active && (a || (isLast && status === 'done')) ? <div className="turn__actions">
         {a ? <button className="turn__action" aria-label={t('popup.copy')} onClick={() => copy(a, false)}>{copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}<span>{copied ? t('popup.copied') : t('popup.copy')}</span></button> : null}
         {a && q ? <button className="turn__action" aria-label={t('popup.copyMarkdown')} onClick={() => copy(`**Q:**\n${q}\n\n**A:**\n${a}`, true)}>{copiedMd ? <CheckIcon size={12} /> : <CopyIcon size={12} />}<span>{copiedMd ? t('popup.markdownCopied') : t('popup.copyMarkdown')}</span></button> : null}
-        {isLast ? <button className="turn__action" aria-label={t('popup.regenerate')} onClick={() => window.api.popup.regenerate()}><RefreshIcon size={12} /><span>{t('popup.regenerate')}</span></button> : null}
+        {isLast && !error ? <button className="turn__action" aria-label={t('popup.regenerate')} onClick={() => window.api.popup.regenerate()}><RefreshIcon size={12} /><span>{t('popup.regenerate')}</span></button> : null}
         {elapsedMs != null ? (
           <span className="turn__time">
             {totalTokens != null && totalTokens > 0
@@ -591,6 +581,7 @@ function PermissionCard(): React.JSX.Element {
 }
 
 const ERROR_TOKENS = [
+  'EMPTY_RESPONSE',
   'NO_PROVIDER',
   'NO_MODEL',
   'NO_API_KEY',

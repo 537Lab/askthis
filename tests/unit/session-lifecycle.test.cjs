@@ -558,10 +558,95 @@ test('deleting a restored row only forgets that row even when its id differs fro
   assert.equal(h.writes[2].question, 'Q4')
 })
 
+test('an empty regeneration cannot replace the last usable answer in follow-up context', async () => {
+  const h = harness(async (opts, call) => {
+    if (call === 2) opts.onDelta('reasoning', 'thinking')
+    else opts.onDelta('text', 'A' + call)
+    return {}
+  })
+  await h.session.start()
+  await h.session.regenerate()
+  await h.session.submit('Q2')
+  assert.deepEqual(chat(h.requests.at(-1)), [...firstExchange, { role: 'user', content: 'Q2' }])
+})
+
 test('history write failure leaves the successful query with a single terminal event', async () => {
   const h = harness(async opts => { opts.onDelta('text', 'answer'); return {} }, {
     history: { upsertBySession() { throw new Error('disk full') } }
   })
   await h.session.start()
   assert.deepEqual(h.events.map(e => e.type), ['start', 'delta', 'done'])
+})
+
+test('empty, reasoning-only and blank streams explain why no answer was saved', async () => {
+  for (const [channel, delta] of [['text', ''], ['reasoning', 'thinking'], ['text', ' \n  ']]) {
+    const h = harness(async (opts, call) => {
+      if (call === 2) opts.onDelta(channel, delta)
+      else opts.onDelta('text', 'A' + call)
+      return {}
+    })
+    await h.session.start()
+    await h.session.regenerate()
+    assert.deepEqual(h.events.at(-1), { type: 'error', requestId: 'r2', message: 'EMPTY_RESPONSE' })
+    assert.equal(h.writes.length, 1)
+    await h.session.submit('Q2')
+    assert.deepEqual(chat(h.requests.at(-1)), [...firstExchange, { role: 'user', content: 'Q2' }])
+    assert.equal(h.writes.at(-1).turns[0].a, 'A1')
+  }
+})
+
+test('a follow-up can continue a stopped selection without saving the partial turn', async () => {
+  const h = harness(async (opts, call) => {
+    if (call === 1) {
+      opts.onDelta('reasoning', 'private')
+      opts.onDelta('text', 'first ')
+      opts.onDelta('text', 'part')
+      h.session.stop()
+    } else opts.onDelta('text', 'A2')
+    return {}
+  })
+  await h.session.start()
+  assert.equal(h.events.at(-1).type, 'aborted')
+  assert.equal(h.writes.length, 0)
+  await h.session.submit('continue')
+  assert.deepEqual(chat(h.requests[1]), [
+    { role: 'user', content: 'T1:Q1' }, { role: 'assistant', content: 'first part' },
+    { role: 'user', content: 'continue' }
+  ])
+  assert.deepEqual(h.writes[0].turns, [{ q: 'continue', a: 'A2' }])
+  assert.deepEqual(h.writes[0].userContents, ['continue'])
+  assert.equal(h.writes[0].question, 'continue')
+})
+
+test('continuing a broken follow-up includes only its latest visible partial answer', async () => {
+  const h = harness(async (opts, call) => {
+    if (call === 2 || call === 3) {
+      opts.onDelta('text', 'partial' + call)
+      throw new FakeAIError('NETWORK_ERROR')
+    }
+    opts.onDelta('text', 'A' + call)
+    return {}
+  }, { capture: { text: '', source: 'none' } })
+  await h.session.submit('Q1')
+  await h.session.submit('Q2')
+  await h.session.regenerate()
+  assert.deepEqual(chat(h.requests[2]), [...firstExchange, { role: 'user', content: 'Q2' }])
+  await h.session.submit('continue')
+  assert.deepEqual(chat(h.requests[3]), [
+    ...firstExchange, { role: 'user', content: 'Q2' }, { role: 'assistant', content: 'partial3' },
+    { role: 'user', content: 'continue' }
+  ])
+  assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'A1' }, { q: 'continue', a: 'A4' }])
+})
+
+test('a partial failed regeneration never supplants the last completed answer', async () => {
+  const h = harness(async (opts, call) => {
+    opts.onDelta('text', 'A' + call)
+    if (call === 2) throw new FakeAIError('NETWORK_ERROR')
+    return {}
+  })
+  await h.session.start()
+  await h.session.regenerate()
+  await h.session.submit('continue')
+  assert.deepEqual(chat(h.requests[2]), [...firstExchange, { role: 'user', content: 'continue' }])
 })

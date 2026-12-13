@@ -21,6 +21,8 @@ interface SessionQuestion {
   messageIndex: number
   historyIndex: number
   forgotten?: boolean
+  /** Visible unfinished answer, kept only for a live follow-up. */
+  partial?: string
 }
 
 export interface SessionDeps {
@@ -43,9 +45,6 @@ export class QuerySession {
   private controller: AbortController | null = null
   private seq = 0
   private currentReqId = ''
-  /** Last answer accumulated for the in-flight request. */
-  private answer = ''
-  private reasoning = ''
   private disposed = false
   private started = false
   /** Initial text of the whole session (for history). */
@@ -133,6 +132,10 @@ export class QuerySession {
       this.initialText = t
       await this.run(this.wrap(t), t)
     } else {
+      const previous = this.currentQuestion
+      if (previous?.partial) {
+        this.messages.push({ role: 'user', content: previous.content }, { role: 'assistant', content: previous.partial })
+      }
       await this.run(t, t)
     }
   }
@@ -207,9 +210,7 @@ export class QuerySession {
       forgotten: previousQuestion?.forgotten
     }
     this.currentQuestion = question
-    this.answer = ''
-    this.reasoning = ''
-    const questionLabel = displayQuestion
+    let answer = ''
 
     const fail = (message: string, detail?: string): void => {
       // Keep the raw server detail in the local log only; renderer gets the friendly code.
@@ -267,8 +268,7 @@ export class QuerySession {
               if (this.disposed || this.currentReqId !== reqId || ctrl.signal.aborted) return
               if (!delta) return
               receivedDelta = true
-              if (channel === 'text') this.answer += delta
-              else this.reasoning += delta
+              if (channel === 'text') answer += delta
               this.deps.emit({ type: 'delta', requestId: reqId, channel, delta })
             }
           })
@@ -296,23 +296,26 @@ export class QuerySession {
       if (this.disposed || this.currentReqId !== reqId) return
 
       ctrl.signal.throwIfAborted()
-      this.messages = [...conversation, { role: 'assistant', content: this.answer }]
-      const incomplete = Boolean(result.incomplete && this.answer)
+      if (!answer.trim()) {
+        fail('EMPTY_RESPONSE')
+        return
+      }
+      this.messages = [...conversation, { role: 'assistant', content: answer }]
       this.deps.emit({
         type: 'done',
         requestId: reqId,
         elapsedMs: Date.now() - t0,
         usage: result.usage,
-        incomplete
+        incomplete: !!result.incomplete
       })
 
       const current = this.deps.store.get()
       if (
-        !question.forgotten && this.answer &&
+        !question.forgotten &&
         cfg.historyEnabled && cfg.historyLimit > 0 &&
         current.historyEnabled && current.historyLimit > 0
       ) {
-        const turnRecord: SessionHistoryTurn = { q: questionLabel, a: this.answer, userContent }
+        const turnRecord: SessionHistoryTurn = { q: displayQuestion, a: answer, userContent }
         this.historyTurns.splice(
           question.historyIndex,
           this.historyTurns.length - question.historyIndex,
@@ -326,7 +329,7 @@ export class QuerySession {
           source: this.source,
           question: this.historyTurns[0].q,
           startsWithFollowUp: this.startsWithFollowUp,
-          answer: this.answer,
+          answer,
           model,
           turns: this.historyTurns.map(({ q, a }) => ({ q, a })),
           userContents: this.historyTurns.map((turn) => turn.userContent),
@@ -341,6 +344,8 @@ export class QuerySession {
       }
     } catch (err) {
       if (this.disposed || this.currentReqId !== reqId) return
+      // A failed regeneration restores the completed answer already in messages.
+      if (this.messages.length === question.messageIndex && answer.trim()) question.partial = answer
       if (ctrl.signal.aborted) {
         this.deps.emit({ type: 'aborted', requestId: reqId })
         return

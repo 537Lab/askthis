@@ -10,6 +10,7 @@ export interface Turn {
   reasoning: string
   error: string | null
   stopped: boolean
+  reverted?: boolean
   incomplete: boolean
   elapsedMs: number | null
   usage?: UsageInfo | null
@@ -25,15 +26,15 @@ export interface PopupStore {
   truncated: boolean
   needsPermission: boolean
   turns: Turn[]
+  /** Last completed answer to the current question, kept through failed retries. */
+  completed: Turn | null
   model: string
-  copied: boolean
 
   setConfig(config: PublicConfig): void
   applyActivate(payload: ActivatePayload): void
-  applyEvent(event: QueryEvent): void
+  applyEvent(event: Exclude<QueryEvent, { type: 'delta' }>): void
   applyDeltas(items: Array<{ channel: 'text' | 'reasoning'; delta: string }>): void
   addUserTurn(text: string): void
-  markCopied(): void
 }
 
 function newTurn(q: string): Turn {
@@ -49,8 +50,8 @@ export const usePopupStore = create<PopupStore>((set) => ({
   truncated: false,
   needsPermission: false,
   turns: [],
+  completed: null,
   model: '',
-  copied: false,
 
   setConfig: (config) => set({ config }),
 
@@ -63,7 +64,6 @@ export const usePopupStore = create<PopupStore>((set) => ({
           }))
         : null
       return {
-        config: s.config,
         activationSeq: s.activationSeq + 1,
         status: restored
           ? 'done'
@@ -77,14 +77,15 @@ export const usePopupStore = create<PopupStore>((set) => ({
         truncated: !!payload.truncated,
         needsPermission: !!payload.needsPermission,
         turns: restored ?? (payload.text && !payload.needsPermission ? [newTurn(payload.text)] : []),
-        model: payload.restoredModel ?? '',
-        copied: false
+        completed: restored?.at(-1) ?? null,
+        model: payload.restoredModel ?? ''
       }
     }),
 
   addUserTurn: (text) =>
     set((s) => ({
       turns: [...s.turns, newTurn(text)],
+      completed: null,
       status: 'waiting'
     })),
 
@@ -96,25 +97,8 @@ export const usePopupStore = create<PopupStore>((set) => ({
 
       switch (event.type) {
         case 'start': {
-          if (last) {
-            last.a = ''
-            last.reasoning = ''
-            last.error = null
-            last.stopped = false
-            last.incomplete = false
-            last.elapsedMs = null
-            last.usage = null
-            turns[idx] = last
-          }
+          if (last) turns[idx] = newTurn(last.q)
           return { status: 'streaming', model: event.model, turns }
-        }
-        case 'delta': {
-          if (last) {
-            if (event.channel === 'text') last.a += event.delta
-            else last.reasoning += event.delta
-            turns[idx] = last
-          }
-          return { turns }
         }
         case 'done': {
           if (last) {
@@ -123,30 +107,25 @@ export const usePopupStore = create<PopupStore>((set) => ({
             last.usage = event.usage ?? null
             turns[idx] = last
           }
-          return { status: 'done', turns }
+          return { status: 'done', turns, completed: last }
         }
-        case 'aborted': {
-          if (last) {
-            last.stopped = true
-            turns[idx] = last
-          }
-          return { status: 'done', turns }
-        }
+        case 'aborted':
         case 'error': {
           if (last) {
-            last.error = event.message
-            turns[idx] = last
+            const turn = s.completed ? { ...s.completed, reverted: true } : last
+            if (!turn.a.trim()) turn.a = ''
+            if (event.type === 'error') turn.error = event.message
+            else turn.stopped = true
+            turns[idx] = turn
           }
-          return { status: 'error', turns }
+          return { status: event.type === 'error' ? 'error' : 'done', turns }
         }
-        default:
-          return {}
       }
     }),
 
   applyDeltas: (items) =>
     set((s) => {
-      if (!items.length || !s.turns.length) return {}
+      if (!s.turns.length) return s
       const turns = [...s.turns]
       const idx = turns.length - 1
       const last = { ...turns[idx] }
@@ -156,7 +135,5 @@ export const usePopupStore = create<PopupStore>((set) => ({
       }
       turns[idx] = last
       return { turns }
-    }),
-
-  markCopied: () => set({ copied: true })
+    })
 }))
