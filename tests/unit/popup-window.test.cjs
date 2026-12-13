@@ -106,6 +106,18 @@ test('user drag is detected immediately even after programmatic setHeight calls 
   assert.deepEqual(win.getBounds(), { x: 400, y: 260, width: 480, height: 320 })
 })
 
+test('a short lookup near the bottom does not inherit the previous long answer height', () => {
+  const h = harness()
+  h.screen.cursor.y = 675
+  h.popup.show(false)
+  h.popup.setHeight(560)
+  h.popup.hide()
+  h.popup.show(false)
+  assert.equal(h.popup.browserWindow.getBounds().y, 695)
+  h.popup.setHeight(230)
+  assert.equal(h.popup.browserWindow.getBounds().y, 662)
+})
+
 test('syncConfig updates popup width and clamps height/position within workArea', () => {
   const h = harness()
   h.popup.setHeight(500)

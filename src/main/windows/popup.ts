@@ -1,6 +1,8 @@
 import { BrowserWindow, screen, shell } from 'electron'
 import type { AppConfig } from '@shared/types'
 
+const INITIAL_HEIGHT = 132
+
 /**
  * The quick-look popup: a frameless, transparent, always-on-top card that
  * appears near the mouse cursor and never steals focus on show.
@@ -10,7 +12,7 @@ export class PopupWindow {
   private userMoved = false
   private pinned = false
   private shown = false
-  private contentHeight = 132
+  private contentHeight = INITIAL_HEIGHT
   private heightLimit = 0
   private heightStyle: Promise<string> | null = null
   /** 原生移动通知可能延迟或重复；相同坐标不算用户拖拽。 */
@@ -42,7 +44,7 @@ export class PopupWindow {
 
     const win = new BrowserWindow({
       width: this.getConfig().windowWidth || 480,
-      height: 132,
+      height: INITIAL_HEIGHT,
       show: false,
       frame: false,
       transparent: true,
@@ -86,7 +88,7 @@ export class PopupWindow {
       this.pinned = false
       this.userMoved = false
       this.expectedOrigin = null
-      this.contentHeight = 132
+      this.contentHeight = INITIAL_HEIGHT
       this.heightLimit = 0
       this.heightStyle = null
     })
@@ -222,6 +224,7 @@ export class PopupWindow {
   }
 
   hide(): void {
+    this.contentHeight = INITIAL_HEIGHT
     this.shown = false
     this.userMoved = false
     this.pinned = false
