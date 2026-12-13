@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { HistoryEntry, HistoryTurn } from '@shared/types'
 import { useT, Section, Button, ConfirmButton } from '../../shared/ui'
 import { SearchIcon, CopyIcon, CheckIcon, DownloadIcon } from '../../shared/icons'
@@ -13,12 +13,14 @@ export function HistorySection(): React.JSX.Element {
   const [entries, setEntries] = useState<HistoryEntry[]>([])
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string>('')
-  const [copiedId, setCopiedId] = useState<string>('')
+  const [copy, setCopy] = useState<{ id: string; label: 'popup.copied' | 'history.copyFailed' }>()
   const [exported, setExported] = useState(false)
   const [selectionMode, setSelectionMode] = useState(false)
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set())
   const [retryLoad, setRetryLoad] = useState<(() => void) | null>(null)
   const [actionError, setActionError] = useState('')
+  const activeItem = useRef<HTMLButtonElement>(null)
+  const turnsRef = useRef<HTMLDivElement>(null)
   const copyTimer = useRef<number | undefined>(undefined)
   const exportTimer = useRef<number | undefined>(undefined)
 
@@ -58,8 +60,8 @@ export function HistorySection(): React.JSX.Element {
     })
   }, [entries])
 
+  const q = query.trim().toLowerCase()
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
     if (!q) return entries
     return entries.filter((item) => {
       if (item.question.toLowerCase().includes(q)) return true
@@ -70,9 +72,38 @@ export function HistorySection(): React.JSX.Element {
         (turn) => turn.q.toLowerCase().includes(q) || turn.a.toLowerCase().includes(q)
       )
     })
-  }, [entries, query])
+  }, [entries, q])
 
   const selected = filtered.find((e) => e.id === selectedId) ?? filtered[0]
+  const copyLabel = copy && copy.id === selected?.id ? copy.label : 'history.copyAnswer'
+
+  // Highlight the rendered text without changing Markdown, selection or keyboard focus.
+  useLayoutEffect(() => {
+    activeItem.current?.scrollIntoView({ block: 'nearest' })
+    const turns = turnsRef.current
+    if (!turns || !q) return
+    const pattern = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
+    const matches: Range[] = []
+    const walker = document.createTreeWalker(turns, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.parentElement?.closest('.at-code-bar')) continue
+      for (const hit of node.textContent!.matchAll(pattern)) {
+        const range = new Range()
+        range.setStart(node, hit.index)
+        range.setEnd(node, hit.index + hit[0].length)
+        matches.push(range)
+      }
+    }
+    if (!matches.length) return
+    const rect = matches[0].getBoundingClientRect()
+    const view = turns.getBoundingClientRect()
+    if (rect.top < view.top || rect.bottom > view.bottom) {
+      turns.scrollTop += rect.top - view.top - view.height / 3
+    }
+    CSS.highlights.set('history-match', new Highlight(...matches))
+    return () => { CSS.highlights.delete('history-match') }
+  }, [q, selected])
+
   const exportEntries = getHistoryExportEntries(filtered, selectionMode, checkedIds)
   const allChecked = filtered.length > 0 && exportEntries.length === filtered.length
 
@@ -93,16 +124,12 @@ export function HistorySection(): React.JSX.Element {
   const copyText = async (id: string, text: string): Promise<void> => {
     try {
       await navigator.clipboard.writeText(text)
-    } catch (err) {
-      console.warn('[history] copy failed:', err)
-      setCopiedId('')
-      return
+      setCopy({ id, label: 'popup.copied' })
+    } catch {
+      setCopy({ id, label: 'history.copyFailed' })
     }
-    setCopiedId(id)
     window.clearTimeout(copyTimer.current)
-    copyTimer.current = window.setTimeout(() => {
-      setCopiedId((cur) => (cur === id ? '' : cur))
-    }, 1600)
+    copyTimer.current = window.setTimeout(() => setCopy(undefined), 1600)
   }
 
   const exportMarkdown = (): void => {
@@ -148,6 +175,7 @@ export function HistorySection(): React.JSX.Element {
           <div className="history-search">
             <SearchIcon size={14} />
             <input
+              type="search"
               className="history-search__input"
               value={query}
               placeholder={t('history.search')}
@@ -158,7 +186,7 @@ export function HistorySection(): React.JSX.Element {
               }}
             />
           </div>
-          {query.trim() ? (
+          {q ? (
             <span className="at-hint">{filtered.length}/{entries.length}</span>
           ) : null}
           <Button
@@ -233,6 +261,7 @@ export function HistorySection(): React.JSX.Element {
                     <button
                       type="button"
                       className={`history-item${item.id === selected?.id ? ' history-item--active' : ''}`}
+                      ref={item === selected ? activeItem : null}
                       aria-current={item.id === selected?.id ? 'true' : undefined}
                       onClick={() => setSelectedId(item.id)}
                     >
@@ -259,7 +288,7 @@ export function HistorySection(): React.JSX.Element {
                   </span>
                 </div>
 
-                <div className="history-detail__turns">
+                <div className="history-detail__turns" ref={turnsRef}>
                   {turnsOf(selected).map((turn, idx) => (
                     <div key={`${selected.id}:${idx}`} className="history-turn">
                       <div className="history-turn__q">{turn.q}</div>
@@ -290,8 +319,8 @@ export function HistorySection(): React.JSX.Element {
                       void copyText(selected.id, fullText)
                     }}
                   >
-                    {copiedId === selected.id ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
-                    <span>{copiedId === selected.id ? t('popup.copied') : t('history.copyAnswer')}</span>
+                    {copyLabel === 'popup.copied' ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+                    <span role="status">{t(copyLabel)}</span>
                   </Button>
                   <span style={{ flex: 1 }} />
                   <ConfirmButton

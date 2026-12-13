@@ -33,7 +33,7 @@ function componentHarness(file, api) {
   const ui = Object.fromEntries(['Row', 'Section', 'Switch', 'NumberField', 'Button', 'ConfirmButton', 'Field', 'IconButton', 'Spinner', 'Kbd'].map((name) => [name, token(name)]))
   ui.useT = () => (key) => key
   const module = loadSource(file, {
-    react: { ...React, useEffect: (effect) => effects.push(effect), useMemo: (fn) => fn(), useRef: (value) => ({ current: value }),
+    react: { ...React, useEffect: (effect) => effects.push(effect), useLayoutEffect: (effect) => effects.push(effect), useMemo: (fn) => fn(), useRef: (value) => ({ current: value }),
       useState: (initial) => { const index = cursor++; if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial; return [slots[index], (value) => { slots[index] = typeof value === 'function' ? value(slots[index]) : value }] } },
     '../store': { useSettingsStore: Object.assign((select) => select(h.store.getState()), { getState: h.store.getState }) }, '../../shared/ui': ui,
     '../../shared/icons': new Proxy({}, { get: (_, name) => token(name) })

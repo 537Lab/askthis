@@ -671,6 +671,11 @@ body.is-mac .sidebar {
   gap: 16px;
 }
 
+::highlight(history-match) {
+  background-color: rgb(246 182 32 / 40%);
+  color: var(--text);
+}
+
 .history-turn + .history-turn {
   padding-top: 14px;
   border-top: 1px solid var(--border);
