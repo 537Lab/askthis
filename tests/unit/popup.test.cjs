@@ -467,6 +467,25 @@ test('switcher focuses its first control, traps Tab, and restores trigger after 
   assert.deepEqual(h.calls.at(-1), ['trigger-focus'])
 })
 
+test('copied Q&A keeps each Markdown block separate even after a partial selection or stop', async () => {
+  const { marked } = require('marked')
+  for (const [q, a, blocks] of [
+    ['~~~sql\nSELECT price', '```sql\nSELECT cost', ['code', 'code']],
+    ['Title\n---', '    print(1)', ['heading', 'code']]
+  ]) {
+    const h = popupHarness({ turns: [{ q, a }], status: 'done' })
+    const tree = h.mount(h.find((el) => el.type?.name === 'TurnView'))()
+    for (const label of ['popup.copy', 'popup.copyMarkdown']) {
+      await h.inTree(tree, (el) => el.props?.['aria-label'] === label).props.onClick()
+    }
+    const [[, raw], [, md]] = h.calls
+    assert.equal(raw, a)
+    const tokens = marked.lexer(md + '\n\n---').filter((token) => token.type !== 'space')
+    assert.deepEqual(tokens.map((token) => token.type), ['paragraph', blocks[0], 'paragraph', blocks[1], 'hr'])
+    assert.deepEqual([tokens[0].text, tokens[2].text], ['**Q:**', '**A:**'])
+  }
+})
+
 test('answer and markdown copying wait for success, expose rejection, and allow retry', async () => {
   let reject = true, resolveCopy
   const h = popupHarness({ turns: [{ q: 'q', a: 'answer' }], status: 'done', writeText: () => reject ? Promise.reject(new Error('clipboard denied')) : new Promise((resolve) => { resolveCopy = resolve }) })

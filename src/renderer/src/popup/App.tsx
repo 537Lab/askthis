@@ -3,6 +3,7 @@ import { localizeError, resolveLocale } from '@shared/i18n'
 import { usePopupStore, type PopupStatus, type Turn } from './state'
 import { LocaleProvider, useT, Button, IconButton, Spinner } from '../shared/ui'
 import { CloseIcon, CopyIcon, CheckIcon, MessageIcon, StopIcon, LockIcon, LogoIcon, RefreshIcon, GearIcon, PinIcon } from '../shared/icons'
+import { closeOpenFence } from '../shared/history-export'
 import { Markdown } from '../shared/markdown'
 import type { CaptureSource, PublicConfig, ReasoningLevel } from '@shared/types'
 
@@ -634,7 +635,11 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
           </button>
         ) : null}
         {a && q ? (
-          <button className="turn__action" aria-label={t('popup.copyMarkdown')} onClick={() => copy(`**Q:**\n${q}\n\n**A:**\n${a}`, 'qa')}>
+          <button
+            className="turn__action"
+            aria-label={t('popup.copyMarkdown')}
+            onClick={() => copy(`**Q:**\n\n${closeOpenFence(q)}\n\n**A:**\n\n${closeOpenFence(a)}`, 'qa')}
+          >
             {copied === 'qa' ? <CheckIcon size={12} /> : <MessageIcon size={12} />}
             <span>{copied === 'qa' ? t('popup.markdownCopied') : t('popup.copyMarkdown')}</span>
           </button>
