@@ -18,6 +18,16 @@ import e2e
 from manual_input_e2e import hs, wait_for, settings_target
 
 
+LATEST_CLEAR_OF_TEXT = """(() => {
+    const rect = s => document.querySelector(s).getBoundingClientRect()
+    const latest = rect('.latest'), field = rect('.composer__field')
+    return latest.width > 0 && latest.height > 0 &&
+        latest.top >= Math.max(rect('.body').bottom, field.top) &&
+        latest.bottom <= Math.min(field.bottom, innerHeight) &&
+        latest.left >= rect('.composer__input').right && latest.right <= rect('.composer__action').left
+})()"""
+
+
 class ExperienceHandler(e2e.MockHandler):
     requests = []
 
@@ -199,7 +209,7 @@ def main():
             for line in ['第二行', '第三行', '第四行']:
                 key(['shift'], 'return')
                 type_text(line)
-            e2e.check('latest action stays above a growing multiline composer', cdp.ev('document.querySelector(".latest").getBoundingClientRect().bottom <= document.querySelector(".composer").getBoundingClientRect().top') is True)
+            e2e.check('latest action stays clear of the answer, multiline draft and send/stop button', cdp.ev(LATEST_CLEAR_OF_TEXT) is True)
             capture('reading-history')
             click('.latest')
             e2e.check('back-to-latest resumes following', cdp.ev('(() => {const b=document.querySelector(".body");return b.scrollHeight-b.scrollTop-b.clientHeight<8})()') is True)

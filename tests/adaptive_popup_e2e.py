@@ -16,7 +16,7 @@ import time
 from typing import Any, cast
 
 import e2e
-from experience_e2e import ExperienceHandler
+from experience_e2e import ExperienceHandler, LATEST_CLEAR_OF_TEXT
 from manual_input_e2e import hs, wait_for, settings_target
 
 
@@ -210,7 +210,7 @@ def main():
                     key(['shift'], 'return')
                     type_text(line)
                 e2e.check('expanding draft preserves historical reading position', abs(float(cdp.ev('document.querySelector(".body").scrollTop')) - top) < 3)
-                e2e.check('latest control clears the expanded draft', cdp.ev('document.querySelector(".latest").getBoundingClientRect().bottom<=document.querySelector(".composer").getBoundingClientRect().top') is True)
+                e2e.check('latest control clears the answer, expanded draft and send button', cdp.ev(LATEST_CLEAR_OF_TEXT) is True)
                 capture('long-reading')
                 click('.latest')
                 e2e.check('latest resumes following after multiline expansion', cdp.ev('(()=>{const b=document.querySelector(".body");return b.scrollHeight-b.scrollTop-b.clientHeight<8})()') is True)
