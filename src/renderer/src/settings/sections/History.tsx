@@ -99,7 +99,10 @@ export function HistorySection(): React.JSX.Element {
       if (node instanceof HTMLElement) {
         if (node.title.toLowerCase().includes(q)) {
           const range = new Range()
-          range.selectNodeContents(node)
+          // TeX commands can render as symbols. Prefer a matching visible token when possible.
+          const token = Array.from(node.querySelectorAll('mi, mn, mo, mtext'))
+            .find((el) => el.textContent.toLowerCase().includes(q))
+          range.selectNodeContents(token ?? node)
           matches.push(range)
         }
         continue
@@ -126,6 +129,15 @@ export function HistorySection(): React.JSX.Element {
     const view = turns.getBoundingClientRect()
     if (rect.top < view.top || rect.bottom > view.bottom) {
       turns.scrollTop += rect.top - view.top - view.height / 3
+    }
+    const start = first.startContainer
+    const element = start instanceof Element ? start : start.parentElement
+    const container = element?.closest('pre code, table, .math-inline, .math-block')
+    if (container) {
+      const bounds = container.getBoundingClientRect()
+      if (rect.left < bounds.left || rect.right > bounds.right) {
+        container.scrollLeft += rect.left - bounds.left - Math.max(0, (bounds.width - rect.width) / 2)
+      }
     }
   }, [q, selected?.id])
 
