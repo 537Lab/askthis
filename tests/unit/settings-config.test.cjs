@@ -232,6 +232,14 @@ test('fetched models mark matching rows and guide testing without activating or 
   assert.equal(marked('other'), true)
 })
 
+test('temperature saves zero, decimals and the default, rejecting partial or out-of-range values', async () => {
+  const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx')
+  const { onCommit } = named(h.render(h.module.ProvidersSection), 'Field').props
+  for (const invalid of ['0.7x', '-1', '3']) assert.equal(onCommit(invalid), false)
+  for (const value of ['0', ' .7 ', '2', '']) await onCommit(value)
+  assert.deepEqual(h.calls.map(p => p.temperature), [0, 0.7, 2, null])
+})
+
 test('rapid provider field commits retain both edits', async () => {
   const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx'), { tree } = form(h)
   named(tree, 'Field', (el) => el.props.value === 'P').props.onCommit('Renamed')
