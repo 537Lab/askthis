@@ -370,10 +370,18 @@ function PopupCard(): React.JSX.Element {
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v13m-6-6 6 6 6-6M5 21h14" /></svg>
               </button>
             ) : null}
+            {/* A press on Stop must never become a click on Send when a stream ends. */}
             {busy ? (
-              <button className="composer__action composer__action--stop" aria-label={t('popup.stop')} title={t('popup.stop')} onClick={() => window.api.popup.stop()}><StopIcon size={13} /></button>
+              <button key="stop" className="composer__action composer__action--stop" aria-label={t('popup.stop')} title={t('popup.stop')}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  window.api.popup.stop()
+                  inputRef.current?.focus()
+                }}>
+                <StopIcon size={13} />
+              </button>
             ) : (
-              <button className="composer__action" aria-label={t('popup.send')} title={t('popup.send')} disabled={!draft.trim()} onClick={submit}>
+              <button key="send" className="composer__action" aria-label={t('popup.send')} title={t('popup.send')} disabled={!draft.trim()} onClick={submit}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" /></svg>
               </button>
             )}

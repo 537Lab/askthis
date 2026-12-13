@@ -232,8 +232,11 @@ test('composer offers an explicit send action and contextual stop while busy', (
     const busy = popupHarness({ status })
     const stop = busy.find((el) => el.props?.['aria-label'] === 'popup.stop')
     assert.ok(stop)
+    busy.input.props.ref.current = { focus: () => busy.calls.push(['focus']) }
+    stop.props.onMouseDown({ preventDefault: () => busy.calls.push(['keep-caret']) })
     stop.props.onClick()
-    assert.deepEqual(busy.calls, [['stop']])
+    assert.deepEqual(busy.calls, [['keep-caret'], ['stop'], ['focus']])
+    assert.notEqual(stop.key, send.key, 'releasing Stop as the response ends must not click Send')
   }
 })
 
