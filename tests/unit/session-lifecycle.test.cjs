@@ -541,6 +541,9 @@ test('clearing history during an answer excludes that turn and its retries but k
   ])
   assert.equal(h.writes.at(-1).question, 'Q3')
   assert.equal(h.writes.at(-1).startsWithFollowUp, true)
+  assert.equal(h.writes.at(-1).source, 'none')
+  const olderEntry = { ...h.writes.at(-1), source: 'selection' }
+  assert.equal(harness(null, { entry: olderEntry }).session.source, 'none')
   assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q3', a: 'A4' }])
   assert.deepEqual(h.writes.at(-1).userContents, ['Q3'])
 })

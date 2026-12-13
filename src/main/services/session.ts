@@ -77,7 +77,7 @@ export class QuerySession {
         ? entry.turns
         : [{ q: entry.question, a: entry.answer }]
     const source: CaptureSource =
-      entry.source === 'selection' || entry.source === 'clipboard' || entry.source === 'none'
+      !entry.startsWithFollowUp && (entry.source === 'selection' || entry.source === 'clipboard')
         ? entry.source
         : 'none'
     const session = new QuerySession(
@@ -332,7 +332,7 @@ export class QuerySession {
           id: this.id,
           sessionId: this.id,
           ts: Date.now(),
-          source: this.source,
+          source: this.startsWithFollowUp ? 'none' : this.source,
           question: this.historyTurns[0].q,
           startsWithFollowUp: this.startsWithFollowUp,
           answer,
