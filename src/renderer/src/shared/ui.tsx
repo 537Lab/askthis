@@ -186,7 +186,7 @@ export function Field({
   secret = false
 }: {
   value: string
-  onCommit: (v: string) => void | Promise<unknown>
+  onCommit: (v: string) => false | void | Promise<unknown>
   multiline?: boolean
   mono?: boolean
   placeholder?: string
@@ -215,13 +215,14 @@ export function Field({
     if (v !== lastSent.current) {
       lastSent.current = v
       try {
-        await onCommitRef.current(v)
+        if ((await onCommitRef.current(v)) !== false) return
       } catch {
-        // Settings reports the write error. Keep any edits made while saving.
-        if (lastSent.current !== v) return
-        lastSent.current = value
-        setLocal((draft) => draft === v ? value : draft)
+        // Settings reports write errors.
       }
+      // Revert rejected input without overwriting edits made during the save.
+      if (lastSent.current !== v) return
+      lastSent.current = value
+      setLocal((draft) => draft === v ? value : draft)
     }
   }
 

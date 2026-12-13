@@ -25,6 +25,17 @@ for (const [name, value, draft, expected] of [['Field', 'old', 'pinyin', 'pinyin
   })
 }
 
+test('Field restores the saved value when validation rejects a draft', async () => {
+  let local = '0.7x'
+  const { Field } = loadSource('src/renderer/src/shared/ui.tsx', {
+    react: { ...React, useEffect() {}, useRef: current => ({ current }),
+      useState: () => [local, v => { local = typeof v === 'function' ? v(local) : v }] }
+  })
+  const input = Field({ value: '0.2', onCommit: () => false })
+  await input.props.onBlur()
+  assert.equal(local, '0.2')
+})
+
 for (const [name, value, draft] of [['Field', 'saved-url', 'changed-url'], ['NumberField', 480, '560']]) {
   test(`${name} restores the saved value after a rejected write without overwriting a newer draft`, async () => {
     for (const next of [null, '640']) {

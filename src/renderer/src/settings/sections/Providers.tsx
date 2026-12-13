@@ -115,8 +115,8 @@ export function ProvidersSection(): React.JSX.Element {
               onCommit={(v) => {
                 const s = v.trim()
                 if (!s) return patch({ temperature: null })
-                const n = Number.parseFloat(s)
-                if (Number.isFinite(n) && n >= 0 && n <= 2) return patch({ temperature: n })
+                const n = Number(s)
+                return n >= 0 && n <= 2 ? patch({ temperature: n }) : false
               }}
             />
           </Row>
