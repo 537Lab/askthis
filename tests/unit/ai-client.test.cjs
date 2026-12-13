@@ -365,6 +365,21 @@ test('OpenAI gateways returning one JSON answer preserve its text and usage', as
   assert.equal(result.incomplete, false)
 })
 
+test('Anthropic gateways returning one JSON message preserve block order, usage and truncation', async () => {
+  for (const stop_reason of ['end_turn', 'max_tokens']) {
+    const { streamChat } = client(async () => Response.json({
+      type: 'message', stop_reason, usage: { input_tokens: 7, output_tokens: 4 },
+      content: [{ type: 'thinking', thinking: '推理' }, { type: 'text', text: '第一段' }, { type: 'text', text: '第二段' }]
+    }))
+    const deltas = []
+    const result = await streamChat(options({ provider: provider('anthropic'), onDelta: (channel, text) => deltas.push([channel, text]) }))
+    assert.deepEqual(deltas, [['reasoning', '推理'], ['text', '第一段'], ['text', '第二段']])
+    assert.equal(result.usage.promptTokens, 7)
+    assert.equal(result.usage.completionTokens, 4)
+    assert.equal(result.incomplete, stop_reason === 'max_tokens')
+  }
+})
+
 test('OpenAI HTTP 200 JSON quota errors do not trigger a network retry', async () => {
   const { streamChat } = client(async () => Response.json({ error: { code: 'insufficient_quota', message: 'Quota exhausted' } }))
   await assert.rejects(streamChat(options()), err => err.code === 'INSUFFICIENT_QUOTA' && err.retryable === false)

@@ -276,6 +276,15 @@ async function streamAnthropic(opts: StreamOptions, signal: AbortSignal): Promis
   let sawStopMarker = false
   let hitTokenLimit = false
   let receivedAny = false
+  const emitBlock = (block: any): void => {
+    const { type, text, thinking } = block ?? {}
+    if ((type === 'text_delta' || type === 'text') && typeof text === 'string' && text) {
+      opts.onDelta('text', text)
+    } else if ((type === 'thinking_delta' || type === 'thinking') && typeof thinking === 'string' && thinking) {
+      opts.onDelta('reasoning', thinking)
+    } else return
+    receivedAny = true
+  }
 
   try {
     for await (const data of readSSE(res, signal)) {
@@ -299,22 +308,21 @@ async function streamAnthropic(opts: StreamOptions, signal: AbortSignal): Promis
           }
           break
         }
-        case 'content_block_delta': {
-          const d = json.delta
-          if (d?.type === 'text_delta' && typeof d.text === 'string' && d.text) {
-            receivedAny = true
-            opts.onDelta('text', d.text)
-          } else if (d?.type === 'thinking_delta' && typeof d.thinking === 'string' && d.thinking) {
-            receivedAny = true
-            opts.onDelta('reasoning', d.thinking)
-          }
+        case 'content_block_delta':
+          emitBlock(json.delta)
           break
-        }
+        case 'message':
         case 'message_delta': {
-          const u = json.usage
-          if (u) usage.completionTokens = u.output_tokens
-          if (json.delta?.stop_reason) sawStopMarker = true
-          if (json.delta?.stop_reason === 'max_tokens') hitTokenLimit = true
+          const full = json.type === 'message'
+          if (full) {
+            if (!Array.isArray(json.content)) throw new AIError('Invalid model response')
+            for (const block of json.content) emitBlock(block)
+            if (json.usage) usage.promptTokens = json.usage.input_tokens
+          }
+          if (json.usage) usage.completionTokens = json.usage.output_tokens
+          const reason = full ? json.stop_reason : json.delta?.stop_reason
+          if (reason) sawStopMarker = true
+          if (reason === 'max_tokens') hitTokenLimit = true
           break
         }
         case 'message_stop':
