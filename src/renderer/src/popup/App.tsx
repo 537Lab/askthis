@@ -536,7 +536,17 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
     }
   }
   const waiting = active && !a ? <span className="waiting" role="status"><Spinner size={12} />{t('popup.thinking')}</span> : null
-  const isLongSource = q.length > 260 || q.split('\n').length > 5
+  const sourceText = useRef<HTMLDivElement>(null)
+  const [clipped, setClipped] = useState(false)
+  useLayoutEffect(() => {
+    const el = sourceText.current
+    if (!el || sourceExpanded) return
+    const measure = (): void => setClipped(el.scrollHeight > el.clientHeight)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [q, sourceExpanded])
   const totalTokens =
     usage?.totalTokens ??
     (usage?.promptTokens != null || usage?.completionTokens != null
@@ -552,15 +562,15 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
   return (
     <section className={`turn${first ? ' turn--first' : ''}`}>
       {q ? <div className="turn__q">
-        <span className="turn__q-badge">{first ? t(`popup.source.${source && source !== 'none' ? source : 'manual'}`) : t('popup.followup')}</span>
-        <div className="turn__q-wrap">
-          <div className={`turn__q-text${isLongSource && !sourceExpanded ? ' turn__q-text--clamped' : ''}`}>{q}</div>
-          {isLongSource ? (
+        <div className="turn__q-meta">
+          <span className="turn__q-badge">{first ? t(`popup.source.${source && source !== 'none' ? source : 'manual'}`) : t('popup.followup')}</span>
+          {clipped ? (
             <button type="button" className="turn__q-toggle" aria-expanded={sourceExpanded} onClick={() => setSourceExpanded((v) => !v)}>
               {sourceExpanded ? t('popup.collapseSource') : t('popup.expandSource')}
             </button>
           ) : null}
         </div>
+        <div ref={sourceText} className={`turn__q-text${sourceExpanded ? '' : ' turn__q-text--clamped'}`}>{q}</div>
       </div> : null}
       {showReasoning && reasoning ? <details className="reason">
         <summary>{waiting ?? t('popup.reasoning')}</summary>

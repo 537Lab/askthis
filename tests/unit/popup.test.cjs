@@ -326,20 +326,31 @@ test('keyboard shortcuts support Cmd+R regenerate and Cmd+, settings while guard
   assert.deepEqual(h.calls, [['regenerate'], ['openSettings']])
 })
 
-test('long source text clamps visually while preserving full DOM textContent and toggle control', () => {
-  const longQ = 'a'.repeat(280)
-  const hLong = popupHarness({ needsPermission: false, turns: [{ q: longQ, a: 'ans' }], status: 'done' })
-  const tLong = hLong.find((el) => el.type?.name === 'TurnView')
-  const rLong = tLong.type(tLong.props)
-  const qText = hLong.inTree(rLong, (el) => typeof el.props?.className === 'string' && el.props.className.includes('turn__q-text--clamped'))
-  assert.ok(qText)
-  assert.equal(qText.props.children, longQ)
-  assert.ok(hLong.inTree(rLong, (el) => el.props?.className === 'turn__q-toggle'))
+test('source clamping keeps the full text and offers a toggle only when it overflows', () => {
+  const q = 'a'.repeat(280)
+  const h = popupHarness({ needsPermission: false, turns: [{ q, a: 'ans' }], status: 'done' })
+  const render = h.mount(h.find((el) => el.type?.name === 'TurnView'))
+  const toggle = () => h.inTree(render(), (el) => el.props?.className === 'turn__q-toggle')
+  h.effects.length = 0
+  const text = h.inTree(render(), (el) => el.props?.className?.includes('turn__q-text--clamped'))
+  assert.equal(text.props.children, q)
+  const el = text.props.ref.current = { scrollHeight: 160, clientHeight: 78 }
+  h.effects.forEach((effect) => effect())
+  assert.equal(toggle().props['aria-expanded'], false)
+  toggle().props.onClick()
+  assert.equal(toggle().props['aria-expanded'], true)
+  assert.equal(h.inTree(render(), (el) => el.props?.className === 'turn__q-text').props.children, q)
+  toggle().props.onClick()
+  el.scrollHeight = 78
+  h.listeners.resize()
+  assert.equal(toggle(), null)
+  el.scrollHeight = 160
+  h.listeners.resize()
+  assert.ok(toggle())
 
-  const hShort = popupHarness({ needsPermission: false, turns: [{ q: 'short', a: 'ans' }], status: 'done' })
-  const tShort = hShort.find((el) => el.type?.name === 'TurnView')
-  const rShort = tShort.type(tShort.props)
-  assert.equal(hShort.inTree(rShort, (el) => el.props?.className === 'turn__q-toggle'), null)
+  const short = popupHarness({ needsPermission: false, turns: [{ q: 'short', a: 'ans' }], status: 'done' })
+  const turn = short.find((el) => el.type?.name === 'TurnView')
+  assert.equal(short.inTree(turn.type(turn.props), (el) => el.props?.className === 'turn__q-toggle'), null)
 })
 
 test('Cmd+P toggles pin and Cmd+1 switches prompt preset and requeries when idle', () => {
@@ -482,9 +493,10 @@ test('a copy completing after answer replacement cannot mark the new answer copi
   const render = h.mount(h.find((el) => el.type?.name === 'TurnView'))
   const effectIndex = h.effects.length
   let tree = render()
-  const cleanup = h.effects[effectIndex]()
+  const cleanups = h.effects.slice(effectIndex).map((effect) => effect())
   const pending = h.inTree(tree, (el) => el.props?.['aria-label'] === 'popup.copy').props.onClick()
-  cleanup(); turn.a = 'new'
+  cleanups.forEach((cleanup) => cleanup?.())
+  turn.a = 'new'
   resolveCopy(); await pending
   tree = render()
   assert.equal(h.inTree(tree, (el) => el.props?.['aria-label'] === 'popup.copy').props.children[1].props.children, 'popup.copy')

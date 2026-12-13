@@ -80,9 +80,9 @@ html, body { background: transparent; overflow: hidden; }
 /* Source is context, not a callout. Keep it on the reading edge without a
    box, accent rail or replacement ornament; long questions wrap naturally. */
 .turn__q { display: flex; align-items: baseline; gap: 8px; margin-bottom: 12px; }
-.turn__q-badge { flex: none; font-size: 10px; font-weight: 550; color: var(--popup-muted); }
-.turn__q-wrap { flex: 1; min-width: 0; }
-.turn__q-text { color: var(--text-2); font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.turn__q-meta { flex: none; display: flex; flex-direction: column; align-items: flex-start; }
+.turn__q-badge { font-size: 10px; font-weight: 550; color: var(--popup-muted); }
+.turn__q-text { flex: 1; min-width: 0; color: var(--text-2); font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .turn__q-text--clamped { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .turn__q-toggle { margin-top: 3px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 11px; cursor: pointer; }
 .turn__q-toggle:hover { text-decoration: underline; }
