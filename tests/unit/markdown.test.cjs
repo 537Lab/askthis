@@ -17,18 +17,19 @@ function markdownHarness({ writeText = () => Promise.resolve(), onCopyCode } = {
   }
   const pre = new Element('pre'), code = new Element('code', 'const x = 1\n')
   code.className = 'language-js'; pre.append(code)
-  const root = { querySelectorAll: () => [pre] }, effects = [], timers = new Map()
+  const root = { querySelectorAll: () => [pre] }, layoutEffects = [], timers = new Map()
   let timerId = 0
   const { Markdown } = loadSource('src/renderer/src/shared/markdown.tsx', {
-    react: { ...React, useRef: (value) => ({ current: value }), useMemo: (fn) => fn(), useEffect: (fn) => effects.push(fn) },
+    react: { ...React, useRef: (value) => ({ current: value }), useMemo: (fn) => fn(), useLayoutEffect: (fn) => layoutEffects.push(fn) },
     dompurify: { __esModule: true, default: { sanitize: (html) => html } }
   }, { document: { createElement: (tag) => new Element(tag) }, navigator: { clipboard: { writeText } }, window: {
     setTimeout: (fn) => { timers.set(++timerId, fn); return timerId }, clearTimeout: (id) => timers.delete(id)
   } })
   const tree = Markdown({ text: '```js\nconst x = 1\n```', onCopyCode, copyLabel: 'Copy', copiedLabel: 'Copied' })
   tree.props.ref.current = root
-  const setup = () => effects[0]()
+  const setup = () => layoutEffects[0]()
   const cleanup = setup()
+  assert.ok(pre.querySelector('.at-code-bar'), 'the toolbar must exist when the parent measures scrollHeight in the layout phase')
   const button = () => pre.querySelector('.at-code-bar').children[1]
   const error = () => pre.querySelector('.at-code-bar').children[2].textContent
   return { pre, timers, button, error, cleanup, setup, click: () => button().listeners.click({ stopPropagation() {} }) }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 
@@ -79,7 +79,8 @@ export function Markdown({
 
   const html = useMemo(() => renderSafeMarkdown(text), [text])
 
-  useEffect(() => {
+  // Finish adding toolbars before the popup measures the bottom of the answer.
+  useLayoutEffect(() => {
     const root = containerRef.current
     if (!root) return
     const cleanups: Array<() => void> = []

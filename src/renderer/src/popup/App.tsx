@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { UiLocale } from '@shared/i18n'
 import { resolveLocale } from '@shared/i18n'
 import { usePopupStore, type PopupStatus, type Turn } from './state'
@@ -50,6 +50,11 @@ export function App(): React.JSX.Element {
     if (config) setLocale(resolveLocale(config.locale, navigator.language))
   }, [config])
   return <LocaleProvider locale={locale}><PopupCard /></LocaleProvider>
+}
+
+function fitDraft(input: HTMLTextAreaElement, maxHeight: number): void {
+  input.style.height = 'auto'
+  input.style.height = `${Math.min(input.scrollHeight, maxHeight)}px`
 }
 
 function PopupCard(): React.JSX.Element {
@@ -107,11 +112,16 @@ function PopupCard(): React.JSX.Element {
     const el = shellRef.current
     if (!el) return
     let lastHeight = 0
+    let lastWidth = el.clientWidth
     let raf = 0
     const ro = new ResizeObserver(() => {
       if (raf) return
       raf = requestAnimationFrame(() => {
         raf = 0
+        if (el.clientWidth !== lastWidth) {
+          lastWidth = el.clientWidth
+          if (inputRef.current) fitDraft(inputRef.current, maxInputHeight)
+        }
         const h = el.scrollHeight + 2
         if (Math.abs(h - lastHeight) > 1) {
           lastHeight = h
@@ -125,9 +135,9 @@ function PopupCard(): React.JSX.Element {
     for (const child of Array.from(el.children)) ro.observe(child)
     if (bodyRef.current) ro.observe(bodyRef.current)
     return () => { ro.disconnect(); if (raf) cancelAnimationFrame(raf) }
-  }, [store.activationSeq])
+  }, [store.activationSeq, maxInputHeight])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setDraft('')
     followingRef.current = true
     setShowLatest(false)
@@ -145,10 +155,7 @@ function PopupCard(): React.JSX.Element {
   }, [store.activationSeq])
 
   useLayoutEffect(() => {
-    const input = inputRef.current
-    if (!input) return
-    input.style.height = 'auto'
-    input.style.height = `${Math.min(input.scrollHeight, maxInputHeight)}px`
+    if (inputRef.current) fitDraft(inputRef.current, maxInputHeight)
   }, [draft, store.activationSeq, maxInputHeight])
 
   // Follow new text only while the reader is at the bottom. Scrolling up is an
@@ -302,16 +309,17 @@ function PopupCard(): React.JSX.Element {
           onScroll={() => {
             const el = bodyRef.current
             if (!el) return
-            const near = el.scrollHeight - el.scrollTop - el.clientHeight < 40
-            followingRef.current = near
-            setShowLatest(!near)
+            // scrollTop can be fractional while the two height values are rounded.
+            const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 1
+            followingRef.current = atBottom
+            setShowLatest(!atBottom)
           }}>
           {store.needsPermission ? <PermissionCard /> : null}
           {store.truncated && hasTurns ? <div className="turn__note turn__note--truncated">{t('popup.truncated')}</div> : null}
           {store.turns.map((turn, i) => (
             <TurnView key={`${store.activationSeq}:${i}`} turn={turn} first={i === 0}
-              source={i === 0 ? store.questionSource : null} isLast={i === store.turns.length - 1}
-              status={store.status} showReasoning={cfg?.showReasoning ?? true} />
+              source={i === 0 ? store.questionSource : null}
+              status={i === store.turns.length - 1 ? store.status : undefined} showReasoning={cfg?.showReasoning ?? true} />
           ))}
           {store.status === 'error' && hasTurns ? (
             <div className="recovery">
@@ -337,7 +345,7 @@ function PopupCard(): React.JSX.Element {
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !composingRef.current && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
                   e.preventDefault()
-                  submit()
+                  if (!e.repeat) submit()
                 }
               }} />
             {busy ? (
@@ -472,17 +480,17 @@ function QuickSwitcher({
   )
 }
 
-function TurnView({ turn, first, source, isLast, status, showReasoning }: {
+const TurnView = memo(function TurnView({ turn, first, source, status, showReasoning }: {
   turn: Turn
   first: boolean
   source: CaptureSource | null
-  isLast: boolean
-  status: PopupStatus
+  status?: PopupStatus
   showReasoning: boolean
 }): React.JSX.Element {
   const t = useT()
   const { q, a, reasoning, error, stopped, incomplete, elapsedMs, usage } = turn
-  const active = isLast && (status === 'waiting' || status === 'streaming')
+  const isLast = status !== undefined
+  const active = status === 'waiting' || status === 'streaming'
   const [copied, setCopied] = useState(false)
   const [copiedMd, setCopiedMd] = useState(false)
   const [copyError, setCopyError] = useState('')
@@ -548,7 +556,7 @@ function TurnView({ turn, first, source, isLast, status, showReasoning }: {
       {turn.reverted ? <div className="turn__note">{t('popup.previousAnswer')}</div> : null}
       {incomplete ? <div className="turn__note">{t('popup.incomplete')}</div> : null}
       {stopped ? <div className="turn__note">{t('err.ABORTED')}</div> : null}
-      {!active && (a || (isLast && status === 'done')) ? <div className="turn__actions">
+      {!active && (a || status === 'done') ? <div className="turn__actions">
         {a ? <button className="turn__action" aria-label={t('popup.copy')} onClick={() => copy(a, false)}>{copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}<span>{copied ? t('popup.copied') : t('popup.copy')}</span></button> : null}
         {a && q ? <button className="turn__action" aria-label={t('popup.copyMarkdown')} onClick={() => copy(`**Q:**\n${q}\n\n**A:**\n${a}`, true)}>{copiedMd ? <CheckIcon size={12} /> : <CopyIcon size={12} />}<span>{copiedMd ? t('popup.markdownCopied') : t('popup.copyMarkdown')}</span></button> : null}
         {isLast && !error ? <button className="turn__action" aria-label={t('popup.regenerate')} onClick={() => window.api.popup.regenerate()}><RefreshIcon size={12} /><span>{t('popup.regenerate')}</span></button> : null}
@@ -563,7 +571,7 @@ function TurnView({ turn, first, source, isLast, status, showReasoning }: {
       {copyError ? <div role="alert" className="turn__error">{copyError}</div> : null}
     </section>
   )
-}
+})
 
 function PermissionCard(): React.JSX.Element {
   const t = useT()

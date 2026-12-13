@@ -4,7 +4,7 @@ const { loadSource } = require('./load-source.cjs')
 const React = require('react')
 
 function popupHarness({ needsPermission = true, draft = ' typed question ', turns = [], status = 'idle', question = '', config = null, model = '', writeText, quickSwitch } = {}) {
-  const calls = [], effects = [], refs = [], timers = [], listeners = {}, cells = []
+  const calls = [], effects = [], refs = [], timers = [], listeners = {}, cells = [], frames = []
   let cursor = 0, refCursor = 0
   const document = {}
   const state = { config, model, setConfig: (next) => { state.config = next }, needsPermission, question, turns, status, activationSeq: 1, addUserTurn: (text) => calls.push(['turn', text]) }
@@ -18,11 +18,19 @@ function popupHarness({ needsPermission = true, draft = ' typed question ', turn
     '../shared/ui': { useT: () => (key) => key, LocaleProvider: empty, Button: empty, IconButton: empty, Spinner: empty },
     '../shared/icons': { CloseIcon: empty, CopyIcon: empty, CheckIcon: empty, StopIcon: empty, LockIcon: empty, LogoIcon: empty, GearIcon: empty, RefreshIcon: empty, PinIcon: empty },
     '../shared/markdown': { Markdown: empty }
-  }, { document, navigator: { language: 'en-US' }, window: {
+  }, { document, navigator: { language: 'en-US' },
+    ResizeObserver: class {
+      constructor(callback) { listeners.resize = callback }
+      observe() {}
+      disconnect() {}
+    },
+    requestAnimationFrame: (callback) => frames.push(callback),
+    window: {
     api: {
       config: { get: () => Promise.resolve(config), onChanged: () => () => {} },
       app: { openSettings: () => calls.push(['openSettings']) },
       popup: {
+        resize: (height) => calls.push(['resize', height]),
         copy: writeText ?? (async (text) => { calls.push(['copy', text]) }),
         regenerate: () => calls.push(['regenerate']),
         send: (text) => calls.push(['send', text]),
@@ -45,6 +53,9 @@ function popupHarness({ needsPermission = true, draft = ' typed question ', turn
   function find(element, predicate) {
     if (!element || typeof element !== 'object') return null
     if (predicate(element)) return element
+    if (element.type?.$$typeof === Symbol.for('react.memo')) {
+      return find({ ...element, type: element.type.type }, predicate)
+    }
     for (const child of [element.props?.children].flat(Infinity)) {
       const found = find(child, predicate)
       if (found) return found
@@ -55,7 +66,8 @@ function popupHarness({ needsPermission = true, draft = ' typed question ', turn
     const stateStart = cursor, refStart = refCursor
     return () => { cursor = stateStart; refCursor = refStart; return element.type(element.props) }
   }
-  return { calls, effects, refs, timers, listeners, cells, state, render, mount, document, find: (predicate) => find(tree, predicate), inTree: find, input: find(tree, (el) => el.props?.className === 'composer__input') }
+  const resize = () => { listeners.resize(); frames.shift()() }
+  return { calls, effects, refs, timers, listeners, cells, state, render, mount, document, resize, find: (predicate) => find(tree, predicate), inTree: find, input: find(tree, (el) => el.props?.className === 'composer__input') }
 }
 
 test('Enter ignores IME composition and whitespace-only input', () => {
@@ -111,6 +123,86 @@ test('composer supports multiline drafts and Shift+Enter never sends', () => {
   assert.equal(h.input.type, 'textarea')
   h.input.props.onKeyDown({ key: 'Enter', shiftKey: true, nativeEvent: {}, preventDefault() { assert.fail('must allow newline') } })
   assert.equal(h.calls.length, 0)
+})
+
+test('holding Enter through completion preserves the draft until a fresh press', () => {
+  const h = popupHarness({ needsPermission: false, status: 'streaming' })
+  let prevented = 0
+  const enter = { key: 'Enter', nativeEvent: {}, preventDefault() { prevented++ } }
+  h.input.props.onKeyDown(enter)
+  h.state.status = 'done'
+  h.render()
+  const input = h.find((el) => el.type === 'textarea')
+  input.props.onKeyDown({ ...enter, repeat: true })
+  assert.equal(prevented, 2)
+  assert.deepEqual(h.calls, [])
+  h.render()
+  assert.equal(h.find((el) => el.type === 'textarea').props.value, ' typed question ')
+  input.props.onKeyDown(enter)
+  assert.deepEqual(h.calls, [['turn', 'typed question'], ['send', 'typed question']])
+})
+
+test('a width change reflows the existing draft in both directions within the height cap', () => {
+  const h = popupHarness({ needsPermission: false })
+  const shell = { children: [], clientWidth: 500, scrollHeight: 200 }
+  const input = { style: {}, scrollHeight: 48 }
+  h.find((el) => el.props?.['data-status']).props.ref.current = shell
+  h.input.props.ref.current = input
+  h.effects.forEach((effect) => effect())
+  assert.equal(input.style.height, '48px')
+  for (const [width, height, expected] of [[320, 92, '92px'], [300, 130, '108px'], [500, 48, '48px']]) {
+    shell.clientWidth = width
+    input.scrollHeight = height
+    h.resize()
+    assert.equal(input.style.height, expected)
+  }
+})
+
+test('scrolling up one line pauses following until the latest button or the actual bottom', () => {
+  const h = popupHarness({ needsPermission: false, turns: [{ q: 'q', a: 'partial' }], status: 'streaming' })
+  const body = h.find((el) => el.props?.className === 'body')
+  const viewport = { scrollHeight: 846, clientHeight: 304, scrollTop: 0 }
+  h.find((el) => el.props?.['data-status']).props.ref.current = { children: [], scrollHeight: 420 }
+  body.props.ref.current = viewport
+  h.effects.forEach((effect) => effect())
+  const latest = () => h.find((el) => el.props?.className === 'latest')
+  for (const resume of ['button', 'scroll']) {
+    viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight - 24
+    const reading = viewport.scrollTop
+    body.props.onScroll()
+    h.render()
+    assert.ok(latest())
+    viewport.scrollHeight += 72
+    h.resize()
+    assert.equal(viewport.scrollTop, reading)
+    if (resume === 'button') latest().props.onClick()
+    else {
+      viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight - 0.5
+      body.props.onScroll()
+    }
+    h.render()
+    assert.equal(latest(), null)
+    viewport.scrollHeight += 72
+    h.resize()
+    assert.equal(viewport.scrollTop, viewport.scrollHeight)
+  }
+})
+
+test('completed turns keep stable memo props and only the current answer offers regenerate', () => {
+  const first = { q: 'first', a: 'complete' }
+  const h = popupHarness({ turns: [first, { q: 'next', a: '' }], status: 'streaming' })
+  const historical = () => h.find((el) => el.props?.turn === first)
+  const before = historical()
+  assert.equal(before.type.$$typeof, Symbol.for('react.memo'))
+  h.state.status = 'done'
+  h.state.turns = [first, { q: 'next', a: 'new answer' }]
+  h.render()
+  const after = historical()
+  assert.deepEqual(Object.keys(after.props), Object.keys(before.props))
+  for (const key of Object.keys(before.props)) assert.equal(after.props[key], before.props[key])
+  const tree = after.type.type(after.props)
+  assert.ok(h.inTree(tree, (el) => el.props?.['aria-label'] === 'popup.copy'))
+  assert.equal(h.inTree(tree, (el) => el.props?.['aria-label'] === 'popup.regenerate'), null)
 })
 
 test('composer offers an explicit send action and contextual stop while busy', () => {

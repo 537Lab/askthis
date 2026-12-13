@@ -29,10 +29,14 @@ html, body { background: transparent; overflow: hidden; }
 .head .at-iconbtn { flex: none; width: 26px; height: 26px; -webkit-app-region: no-drag; color: var(--popup-muted); }
 
 /* ---------- in-card quick switcher ---------- */
+/* Overlay the conversation and composer, but let the menu size a short card. */
+.popup-card:has(.switcher) { display: grid; grid-template: auto 1fr auto / minmax(0, 1fr); }
+.body { grid-area: 2 / 1; }
+.composer { grid-area: 3 / 1; }
 .switcher-backdrop { position: absolute; inset: 40px 0 0; z-index: 19; background: rgba(0, 0, 0, 0.08); }
 .switcher {
-  position: absolute; top: 44px; left: 12px; right: 12px; z-index: 20;
-  max-height: calc(100% - 56px); overflow-y: auto;
+  grid-area: 2 / 1 / 4; align-self: start; margin: 0 12px 12px; z-index: 20;
+  max-height: calc(100% - 12px); overflow-y: auto;
   display: flex; flex-direction: column; gap: 10px;
   padding: 11px 12px; border-radius: 11px;
   background: var(--bg); border: 1px solid var(--border-2); box-shadow: var(--shadow-pop);
@@ -41,6 +45,7 @@ html, body { background: transparent; overflow: hidden; }
 .switcher__label { flex: none; font-size: 11px; font-weight: 550; color: var(--popup-muted); }
 .switcher__chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .switcher__chip {
+  overflow-wrap: anywhere;
   padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border-2);
   background: var(--bg-soft); color: var(--text-2); font: inherit; font-size: 11px; cursor: pointer;
 }
