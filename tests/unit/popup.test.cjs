@@ -181,6 +181,8 @@ test('scrolling up one line pauses following until the latest button or the actu
   h.find((el) => el.props?.['data-status']).props.ref.current = { children: [], scrollHeight: 420 }
   body.props.ref.current = viewport
   h.effects.forEach((effect) => effect())
+  let focused = 0
+  h.input.props.ref.current = { focus: () => focused++ }
   const latest = () => h.find((el) => el.props?.className === 'latest')
   for (const resume of ['button', 'scroll']) {
     viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight - 24
@@ -202,6 +204,7 @@ test('scrolling up one line pauses following until the latest button or the actu
     h.resize()
     assert.equal(viewport.scrollTop, viewport.scrollHeight)
   }
+  assert.equal(focused, 1, 'jumping restores the draft focus, manually scrolling leaves focus alone')
 })
 
 test('completed turns keep stable memo props and only the current answer offers regenerate', () => {

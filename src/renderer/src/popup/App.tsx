@@ -363,11 +363,14 @@ function PopupCard(): React.JSX.Element {
                 }
               }} />
             {showLatest ? (
-              <button className="latest" title={t('popup.latest')} aria-label={t('popup.latest')} onClick={() => {
-                followingRef.current = true
-                setShowLatest(false)
-                if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight
-              }}>
+              <button className="latest" title={t('popup.latest')} aria-label={t('popup.latest')}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  followingRef.current = true
+                  setShowLatest(false)
+                  if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight
+                  inputRef.current?.focus()
+                }}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v13m-6-6 6 6 6-6M5 21h14" /></svg>
               </button>
             ) : null}
