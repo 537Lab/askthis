@@ -74,7 +74,7 @@ export interface PromptPreset {
   /** System prompt sent with every request of this preset. */
   system: string
   /**
-   * Template that wraps the captured text. Use {{text}} as the placeholder.
+   * Wraps the first question or a turn explicitly retried with this preset.
    * If the template does not contain {{text}}, the raw text is sent as-is.
    */
   template: string

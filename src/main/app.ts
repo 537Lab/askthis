@@ -520,7 +520,7 @@ export class AskThisApp {
         if (nextPatch.activePromptId) this.refreshTray()
       }
       if (payload.requery === true && this.session) {
-        void this.session.requeryWithCurrentConfig()
+        void this.session.requeryWithCurrentConfig(nextPatch.activePromptId !== undefined)
       }
       return this.store.getPublic()
     })

@@ -232,7 +232,7 @@ test('shutdown clears the popup monitor and prevents further hotkey opens', asyn
 test('PopupQuickSwitch enforces sender guard and strict whitelist and can trigger requery', () => {
   const handlers = {}
   const patched = []
-  let requeried = 0
+  const requeries = []
   const cfg = {
     providers: [
       { id: 'p1', models: [{ id: 'm1' }] },
@@ -273,7 +273,7 @@ test('PopupQuickSwitch enforces sender guard and strict whitelist and can trigge
   app.history = { list: () => [], remove: () => true, clear: () => {} }
   app.popup = { syncConfig: () => {}, send: () => {} }
   app.settingsWindow = { send: () => {} }
-  app.session = { requeryWithCurrentConfig: () => { requeried++ } }
+  app.session = { requeryWithCurrentConfig: (applyTemplate) => requeries.push(applyTemplate) }
   app.setupIpc()
 
   const handler = handlers['popup:quick-switch']
@@ -285,7 +285,7 @@ test('PopupQuickSwitch enforces sender guard and strict whitelist and can trigge
   assert.equal(handlers['config:get'](foreign), undefined)
   assert.equal(handlers['config:patch'](foreign, { theme: 'dark' }), undefined)
   assert.equal(handler(foreign, { requery: true }), undefined)
-  assert.equal(requeried, 0)
+  assert.equal(requeries.length, 0)
   assert.equal(initialized, false)
   handlers['config:get']({ senderFrame: { url: 'file:///app/settings.html' } })
   assert.equal(initialized, true)
@@ -305,7 +305,9 @@ test('PopupQuickSwitch enforces sender guard and strict whitelist and can trigge
     activePromptId: 'pr2',
     reasoningLevel: 'high'
   })
-  assert.equal(requeried, 1)
+  assert.deepEqual(requeries, [true])
+  handler({ senderFrame: { url: 'file:///app/popup.html' } }, { requery: true })
+  assert.deepEqual(requeries, [true, false])
 })
 
 test('store change syncs theme, popup bounds, and broadcasts ConfigChanged to both windows', () => {

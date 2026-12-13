@@ -10,7 +10,7 @@ import type { CaptureResult } from './selection'
 const MAX_INPUT_CHARS = 10000
 
 interface SessionHistoryTurn extends HistoryTurn {
-  /** The user message actually sent, including the first-turn template. */
+  /** The user message actually sent, including any applied template. */
   userContent: string
 }
 
@@ -48,8 +48,6 @@ export class QuerySession {
   private currentReqId = ''
   private disposed = false
   private started = false
-  /** Initial text of the whole session (for history). */
-  private initialText = ''
   private historyRowId?: string
   private startsWithFollowUp = false
   private rawTextLength: number
@@ -80,22 +78,22 @@ export class QuerySession {
       !entry.startsWithFollowUp && (entry.source === 'selection' || entry.source === 'clipboard')
         ? entry.source
         : 'none'
+    const initialText = entry.question || turns[0]?.q || ''
     const session = new QuerySession(
       deps,
-      { text: entry.question || turns[0]?.q || '', source },
+      { text: initialText, source },
       entry.sessionId || entry.id
     )
     session.historyRowId = entry.id
     session.started = true
     session.startsWithFollowUp = Boolean(entry.startsWithFollowUp)
-    session.initialText = entry.question || turns[0]?.q || ''
     session.historyTurns = turns.map((t, index) => ({
       ...t,
       userContent: entry.userContents?.[index] ?? t.q
     }))
     for (const [index, t] of turns.entries()) {
       if (t.q) {
-        const initial = index === 0 && !entry.startsWithFollowUp && t.q === session.initialText
+        const initial = index === 0 && !entry.startsWithFollowUp && t.q === initialText
         const content = session.historyTurns[index].userContent
         session.currentQuestion = {
           content,
@@ -119,7 +117,6 @@ export class QuerySession {
   async start(): Promise<void> {
     if (!this.sourceText) return
     this.started = true
-    this.initialText = this.sourceText
     await this.run(this.wrap(this.sourceText), this.sourceText)
   }
 
@@ -129,7 +126,6 @@ export class QuerySession {
     if (!t) return
     if (!this.started) {
       this.started = true
-      this.initialText = t
       await this.run(this.wrap(t), t)
     } else {
       const partial = this.currentQuestion?.partial
@@ -148,14 +144,15 @@ export class QuerySession {
   }
 
   /** 在快速切换模型/提示词/推理强度后，以最新配置重新生成当前或首轮回答 */
-  async requeryWithCurrentConfig(): Promise<void> {
+  async requeryWithCurrentConfig(promptSelected = false): Promise<void> {
     if (this.disposed) return
     if (!this.started) {
       if (this.sourceText) await this.start()
       return
     }
-    if (this.currentQuestion?.initial && this.initialText) {
-      await this.run(this.wrap(this.initialText), this.initialText, this.currentQuestion)
+    const question = this.currentQuestion
+    if (question && (question.initial || promptSelected)) {
+      await this.run(this.wrap(question.display), question.display, question)
       return
     }
     await this.regenerate()

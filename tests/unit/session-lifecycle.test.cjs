@@ -125,6 +125,28 @@ test('requery after a failed follow-up uses the latest question with the new sys
   assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'A1' }, { q: 'Q2', a: 'A2' }])
 })
 
+test('explicit preset selection wraps only the current follow-up, once, even on retry or restore', async () => {
+  const stream = async (opts, call) => { opts.onDelta('text', 'A' + call); return {} }
+  const h = harness(stream)
+  h.config.prompts[1].system = ''
+  await h.session.start()
+  await h.session.submit('Q2')
+  assert.deepEqual(chat(h.requests[1]), [...firstExchange, { role: 'user', content: 'Q2' }])
+
+  h.config.activePromptId = 'p2'
+  await h.session.requeryWithCurrentConfig(true)
+  const expected = [...firstExchange, { role: 'user', content: 'T2:Q2' }]
+  assert.deepEqual(h.requests[2].messages, expected)
+  await h.session.requeryWithCurrentConfig(true)
+  assert.deepEqual(h.requests[3].messages, expected)
+  assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'A1' }, { q: 'Q2', a: 'A4' }])
+  const restored = harness(stream, { entry: h.writes.at(-1) })
+  await restored.session.regenerate()
+  assert.deepEqual(chat(restored.requests[0]), expected)
+  await restored.session.submit('Q3')
+  assert.deepEqual(chat(restored.requests[1]), [...expected, { role: 'assistant', content: 'A1' }, { role: 'user', content: 'Q3' }])
+})
+
 test('failed regenerations preserve context for a new follow-up and retry the same history slot', async (t) => {
   for (const action of ['follow-up', 'retry']) {
     await t.test(action, async () => {
