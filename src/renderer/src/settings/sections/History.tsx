@@ -17,6 +17,8 @@ export function HistorySection(): React.JSX.Element {
   const [exported, setExported] = useState(false)
   const [selectionMode, setSelectionMode] = useState(false)
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set())
+  const [retryLoad, setRetryLoad] = useState<(() => void) | null>(null)
+  const [actionError, setActionError] = useState('')
   const copyTimer = useRef<number | undefined>(undefined)
   const exportTimer = useRef<number | undefined>(undefined)
 
@@ -28,13 +30,14 @@ export function HistorySection(): React.JSX.Element {
       void window.api.history.list()
         .then((list) => {
           if (!active || current !== request) return
+          setRetryLoad(null)
           setEntries(list)
           setSelectedId((prev) =>
             list.some((entry) => entry.id === prev) ? prev : list[0]?.id ?? ''
           )
         })
-        .catch((err) => {
-          if (active && current === request) console.warn('[history] list failed:', err)
+        .catch(() => {
+          if (active && current === request) setRetryLoad(() => refresh)
         })
     }
     const unsubscribe = window.api.history.onChanged(refresh)
@@ -73,6 +76,15 @@ export function HistorySection(): React.JSX.Element {
   const exportEntries = getHistoryExportEntries(filtered, selectionMode, checkedIds)
   const allChecked = filtered.length > 0 && exportEntries.length === filtered.length
 
+  const runAction = async (action: Promise<void | boolean>, failure: string): Promise<void> => {
+    setActionError('')
+    try {
+      if ((await action) === false) setActionError(failure)
+    } catch {
+      setActionError(failure)
+    }
+  }
+
   const turnsOf = (entry: HistoryEntry): HistoryTurn[] => {
     if (entry.turns && entry.turns.length > 0) return entry.turns
     return [{ q: entry.question, a: entry.answer }]
@@ -108,6 +120,15 @@ export function HistorySection(): React.JSX.Element {
     exportTimer.current = window.setTimeout(() => setExported(false), 1600)
   }
 
+  if (retryLoad) {
+    return (
+      <div className="banner" role="alert">
+        {t('history.loadFailed')}{' '}
+        <Button size="sm" onClick={retryLoad}>{t('popup.retry')}</Button>
+      </div>
+    )
+  }
+
   return (
     <>
       {!config.historyEnabled ? (
@@ -122,6 +143,7 @@ export function HistorySection(): React.JSX.Element {
       ) : null}
 
       <Section title={t('nav.history')}>
+        {actionError ? <div className="banner" role="alert">{t(actionError)}</div> : null}
         <div className="history-toolbar">
           <div className="history-search">
             <SearchIcon size={14} />
@@ -160,7 +182,7 @@ export function HistorySection(): React.JSX.Element {
               confirmLabel={t('common.confirmDelete')}
               cancelLabel={t('common.cancel')}
               disabled={entries.length === 0}
-              onConfirm={() => window.api.history.clear()}
+              onConfirm={() => runAction(window.api.history.clear(), 'history.clearFailed')}
             />
           ) : null}
         </div>
@@ -227,7 +249,7 @@ export function HistorySection(): React.JSX.Element {
             </div>
 
             {selected ? (
-              <div className="history-detail">
+              <div key={selected.id} className="history-detail">
                 <div className="history-detail__meta">
                   {[selected.promptName, selected.model].filter(Boolean).length ? (
                     <span className="at-hint">{[selected.promptName, selected.model].filter(Boolean).join(' · ')}</span>
@@ -255,7 +277,7 @@ export function HistorySection(): React.JSX.Element {
                   <Button
                     size="sm"
                     variant="primary"
-                    onClick={() => void window.api.history.reopen(selected.id)}
+                    onClick={() => void runAction(window.api.history.reopen(selected.id), 'history.reopenFailed')}
                   >
                     {t('history.reopen')}
                   </Button>
@@ -276,7 +298,7 @@ export function HistorySection(): React.JSX.Element {
                     label={t('history.delete')}
                     confirmLabel={t('common.confirmDelete')}
                     cancelLabel={t('common.cancel')}
-                    onConfirm={() => window.api.history.delete(selected.id)}
+                    onConfirm={() => runAction(window.api.history.delete(selected.id), 'history.deleteFailed')}
                   />
                 </div>
               </div>

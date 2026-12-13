@@ -17,6 +17,7 @@ function appHarness({ trusted = false, mode = 'auto', capture = { text: '', sour
     './services/permissions': { getAccessibilityStatus: () => ({ trusted }) },
     './services/selection': { captureText: async () => { calls.push('capture'); return capture } },
     './services/session': { QuerySession: class {
+      static fromHistory(deps, entry) { return new this(deps, { text: entry.question }) }
       constructor(deps, captured) { this.sourceText = captured.text; this.truncated = false }
       dispose() { calls.push('dispose') }
       start() { calls.push('start') }
@@ -30,7 +31,7 @@ function appHarness({ trusted = false, mode = 'auto', capture = { text: '', sour
   app.history = {}
   app.opening = false
   app.quickLookGeneration = 0
-  app.popup = { isVisible: () => visible, ensureCreated: () => win, hide: () => { visible = false }, show: () => { visible = true; calls.push('popup') }, send: (channel, payload) => sent.push(payload) }
+  app.popup = { isVisible: () => visible, ensureCreated: () => win, hide: () => { visible = false }, show: () => { visible = true; calls.push('popup') }, send: (channel, payload) => sent.push(payload), close: () => { calls.push('close') } }
   app.startEscMonitor = () => calls.push('monitor')
   return { app, calls, sent, escapeCallbacks, win }
 }
@@ -354,4 +355,37 @@ test('store change syncs theme, popup bounds, and broadcasts ConfigChanged to bo
     ['popup', 'config:changed', pub],
     ['settings', 'config:changed', pub]
   ])
+})
+
+test('only the latest history click may activate while the popup loads', async () => {
+  const h = appHarness()
+  h.win.webContents.isLoading = () => true
+  const first = h.app.reopenHistoryEntry({ question: 'first' })
+  const last = h.app.reopenHistoryEntry({ question: 'last' })
+  h.win.webContents.emit('did-finish-load')
+  assert.deepEqual(await Promise.all([first, last]), [false, true])
+  assert.deepEqual(h.sent.map(payload => payload.text), ['last'])
+})
+
+test('a failed history load closes the broken window and reports failure', async () => {
+  const h = appHarness()
+  h.win.webContents.isLoading = () => true
+  const opening = h.app.reopenHistoryEntry({ question: 'restore' })
+  h.win.webContents.emit('did-fail-load', {}, -2, 'failed', 'popup.html', true)
+  assert.equal(await opening, false)
+  assert.equal(h.sent.length, 0)
+  assert.ok(h.calls.includes('close'))
+  assert.ok(h.calls.includes('dispose'))
+})
+
+test('history reopen supersedes pending selection capture', async () => {
+  let resolve
+  const capture = new Promise(done => { resolve = done })
+  const h = appHarness({ mode: 'clipboard', capture })
+  const opening = h.app.openQuickLook()
+  await h.app.reopenHistoryEntry({ question: 'restore' })
+  resolve({ text: 'stale', source: 'clipboard' })
+  await opening
+  assert.deepEqual(h.sent.map(payload => payload.text), ['restore'])
+  assert.ok(!h.calls.includes('start'))
 })

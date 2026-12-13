@@ -231,3 +231,85 @@ test('diagnostics copy reports success only after clipboard writing succeeds', a
   assert.equal(h.slots[1], true)
   assert.ok(written.includes('Model: m'))
 })
+
+const historyRows = [
+  { id: 'a', ts: 1, question: 'alpha', answer: 'first', model: 'fixture' },
+  { id: 'b', ts: 2, question: 'beta', answer: 'second', model: 'fixture', turns: [{ q: 'follow-up', a: 'Unique' }] }
+]
+const alertIn = (tree) => find(tree, (el) => el.props?.role === 'alert')
+
+async function historyHarness(api = {}) {
+  const h = componentHarness('src/renderer/src/settings/sections/History.tsx')
+  h.window.api.history = { list: async () => historyRows, onChanged: () => () => {}, ...api }
+  const render = () => h.render(h.module.HistorySection)
+  render()
+  h.effects[0]()
+  await flush()
+  return { render, api: h.window.api.history }
+}
+
+test('failed history mutations show an error and leave rows available for retry', async () => {
+  const fail = async () => { throw new Error('disk full') }
+  const { render, api } = await historyHarness({ delete: fail, clear: fail })
+  for (const [method, label] of [['delete', 'history.delete'], ['clear', 'general.history.clear']]) {
+    const action = () => named(render(), 'ConfirmButton', el => el.props.label === label)
+    await action().props.onConfirm()
+    assert.equal(alertIn(render()).props.children, 'history.' + method + 'Failed')
+    assert.ok(find(render(), el => el.props?.className === 'history-layout'))
+    api[method] = async () => {}
+    await action().props.onConfirm()
+    assert.equal(alertIn(render()), null)
+  }
+})
+
+test('failed history reopen reports both missing entries and rejected IPC', async () => {
+  const { render, api } = await historyHarness()
+  const reopen = () => named(render(), 'Button', el => el.props.children === 'history.reopen').props.onClick()
+  for (const result of [async () => false, async () => { throw new Error('ipc') }]) {
+    api.reopen = result
+    reopen()
+    await flush()
+    assert.equal(alertIn(render()).props.children, 'history.reopenFailed')
+    api.reopen = async () => true
+    reopen()
+    await flush()
+    assert.equal(alertIn(render()), null)
+  }
+})
+
+test('selecting another row or filtering by follow-up resets the deletion confirmation', async () => {
+  const { render } = await historyHarness()
+  const detail = () => find(render(), el => el.props?.className === 'history-detail')
+  const key = detail().key
+  find(render(), el => el.props?.className === 'history-item').props.onClick()
+  assert.notEqual(detail().key, key)
+  find(render(), el => el.props?.className === 'history-search__input').props.onChange({ target: { value: 'FIRST' } })
+  assert.equal(detail().key, key)
+  find(render(), el => el.props?.className === 'history-search__input').props.onChange({ target: { value: 'unique' } })
+  assert.notEqual(detail().key, key)
+})
+
+test('history list failure shows a retry and recovers without reopening settings', async () => {
+  const { render, api } = await historyHarness({ list: async () => { throw new Error('ipc') } })
+  assert.ok(alertIn(render()))
+  assert.equal(find(render(), el => el.props?.children === 'history.empty'), null)
+  api.list = async () => historyRows
+  named(render(), 'Button', el => el.props.children === 'popup.retry').props.onClick()
+  await flush()
+  assert.equal(alertIn(render()), null)
+  assert.ok(find(render(), el => el.props?.className === 'history-layout'))
+})
+
+test('general settings only report successful history clears after persistence', async () => {
+  const h = componentHarness('src/renderer/src/settings/sections/General.tsx')
+  const render = () => h.render(h.module.GeneralSection)
+  const action = () => named(render(), 'ConfirmButton')
+  h.window.api.history = { clear: async () => { throw new Error('disk full') } }
+  await action().props.onConfirm()
+  assert.equal(action().props.label, 'common.delete')
+  assert.equal(alertIn(render()).props.children, 'history.clearFailed')
+  h.window.api.history.clear = async () => {}
+  await action().props.onConfirm()
+  assert.equal(action().props.label, 'general.history.cleared')
+  assert.equal(alertIn(render()), null)
+})

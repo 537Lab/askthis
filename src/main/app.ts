@@ -262,7 +262,8 @@ export class AskThisApp {
   }
 
   /** 从历史记录重新在速查卡片中打开对话以便继续追问 */
-  private async reopenHistoryEntry(entry: HistoryEntry): Promise<void> {
+  private async reopenHistoryEntry(entry: HistoryEntry): Promise<boolean> {
+    ++this.quickLookGeneration
     const cfg = this.store.get()
     if (entry.promptId && cfg.prompts.some((p) => p.id === entry.promptId)) {
       this.store.patch({ activePromptId: entry.promptId })
@@ -291,17 +292,21 @@ export class AskThisApp {
         : [{ q: entry.question, a: entry.answer }]
     const payload: ActivatePayload = {
       text: entry.question,
-      source:
-        entry.source === 'selection' || entry.source === 'clipboard' || entry.source === 'none'
-          ? entry.source
-          : 'none',
+      source: session.source,
       autoQuery: false,
       promptId: entry.promptId ?? cfg.activePromptId,
       restoredTurns: turns,
       restoredModel: entry.model
     }
-    await this.waitForLoad(win)
+    const loaded = await this.waitForLoad(win)
+    if (this.session !== session || win.isDestroyed() || !this.popup.isVisible()) return false
+    if (!loaded) {
+      this.closePopup()
+      this.popup.close()
+      return false
+    }
     this.popup.send(IPC.Activate, payload)
+    return true
   }
 
   /**
@@ -455,16 +460,16 @@ export class AskThisApp {
       if (typeof id !== 'string' || !id) return false
       const entry = this.history.list().find((item) => item.id === id)
       if (!entry) return false
-      await this.reopenHistoryEntry(entry)
-      return true
+      return this.reopenHistoryEntry(entry)
     })
     ipcMain.handle(IPC.HistoryDelete, (e, id: unknown) => {
       if (!this.guardSender(e, 'settings')) return
-      if (typeof id === 'string' && id) this.history.remove(id)
+      if (typeof id === 'string' && id && this.history.remove(id)) this.session?.forgetHistory(id)
     })
     ipcMain.handle(IPC.HistoryClear, (e) => {
       if (!this.guardSender(e, 'settings')) return
       this.history.clear()
+      this.session?.forgetHistory()
     })
 
     /* popup flow */

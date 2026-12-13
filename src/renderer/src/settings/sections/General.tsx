@@ -32,14 +32,18 @@ export function GeneralSection(): React.JSX.Element {
   const t = useT()
   const config = useSettingsStore((s) => s.config)!
   const patch = useSettingsStore((s) => s.patch)
-  const [cleared, setCleared] = useState(false)
+  const [clearStatus, setClearStatus] = useState<'cleared' | 'failed' | null>(null)
   const [importNote, setImportNote] = useState<{ ok: boolean; text: string } | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const clearHistory = async (): Promise<void> => {
-    await window.api.history.clear()
-    setCleared(true)
-    window.setTimeout(() => setCleared(false), 1600)
+    try {
+      await window.api.history.clear()
+      setClearStatus('cleared')
+      window.setTimeout(() => setClearStatus(null), 1600)
+    } catch {
+      setClearStatus('failed')
+    }
   }
 
   const exportConfig = (): void => {
@@ -167,12 +171,14 @@ export function GeneralSection(): React.JSX.Element {
         </Row>
         <Row label={t('general.history.clear')}>
           <ConfirmButton
-            label={cleared ? t('general.history.cleared') : t('common.delete')}
+            label={clearStatus === 'cleared' ? t('general.history.cleared') : t('common.delete')}
+            disabled={clearStatus === 'cleared'}
             confirmLabel={t('common.confirmDelete')}
             cancelLabel={t('common.cancel')}
             onConfirm={clearHistory}
           />
         </Row>
+        {clearStatus === 'failed' ? <div className="banner" role="alert">{t('history.clearFailed')}</div> : null}
       </Section>
 
       <Section>

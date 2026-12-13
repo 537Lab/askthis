@@ -20,6 +20,7 @@ interface SessionQuestion {
   /** Offsets before this turn; retries must not infer them from array tails. */
   messageIndex: number
   historyIndex: number
+  forgotten?: boolean
 }
 
 export interface SessionDeps {
@@ -49,6 +50,7 @@ export class QuerySession {
   private started = false
   /** Initial text of the whole session (for history). */
   private initialText = ''
+  private historyRowId?: string
   private startsWithFollowUp = false
   private rawTextLength: number
   /** The latest question and the completed context preceding it. */
@@ -83,6 +85,7 @@ export class QuerySession {
       { text: entry.question || turns[0]?.q || '', source },
       entry.sessionId || entry.id
     )
+    session.historyRowId = entry.id
     session.started = true
     session.startsWithFollowUp = Boolean(entry.startsWithFollowUp)
     session.initialText = entry.question || turns[0]?.q || ''
@@ -154,6 +157,14 @@ export class QuerySession {
     await this.regenerate()
   }
 
+  /** Keep live context, but never republish deleted turns through retries or follow-ups. */
+  forgetHistory(rowId?: string): void {
+    if (rowId !== undefined && rowId !== (this.historyRowId ?? this.id)) return
+    this.historyRowId = undefined
+    this.historyTurns = []
+    if (this.currentQuestion) this.currentQuestion.forgotten = true
+  }
+
   stop(): void {
     this.controller?.abort()
   }
@@ -192,7 +203,8 @@ export class QuerySession {
       display: displayQuestion,
       initial: previousQuestion?.initial ?? (this.currentQuestion === null),
       messageIndex: previousQuestion?.messageIndex ?? this.messages.length,
-      historyIndex: previousQuestion?.historyIndex ?? this.historyTurns.length
+      historyIndex: previousQuestion?.historyIndex ?? this.historyTurns.length,
+      forgotten: previousQuestion?.forgotten
     }
     this.currentQuestion = question
     this.answer = ''
@@ -295,7 +307,11 @@ export class QuerySession {
       })
 
       const current = this.deps.store.get()
-      if (cfg.historyEnabled && cfg.historyLimit > 0 && current.historyEnabled && current.historyLimit > 0 && this.answer) {
+      if (
+        !question.forgotten && this.answer &&
+        cfg.historyEnabled && cfg.historyLimit > 0 &&
+        current.historyEnabled && current.historyLimit > 0
+      ) {
         const turnRecord: SessionHistoryTurn = { q: questionLabel, a: this.answer, userContent }
         this.historyTurns.splice(
           question.historyIndex,
@@ -317,7 +333,11 @@ export class QuerySession {
           promptId: prompt?.id,
           promptName: prompt?.name
         }
-        this.deps.history.upsertBySession(entry, current.historyLimit)
+        try {
+          this.deps.history.upsertBySession(entry, current.historyLimit)
+        } catch (err) {
+          console.warn('[history] session save failed:', err)
+        }
       }
     } catch (err) {
       if (this.disposed || this.currentReqId !== reqId) return

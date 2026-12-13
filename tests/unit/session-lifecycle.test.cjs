@@ -518,3 +518,50 @@ test('template preserves literal replacement patterns in selected text', async (
   await h.session.start()
   assert.equal(chat(h.requests[0])[0].content, 'A' + text + 'B' + text + 'C')
 })
+
+test('clearing history during an answer excludes that turn and its retries but keeps live context', async () => {
+  const pending = deferred()
+  const h = harness(async (opts, call) => {
+    if (call === 2) await pending.promise
+    opts.onDelta('text', 'A' + call)
+    return {}
+  })
+  await h.session.start()
+  const answering = h.session.submit('Q2')
+  h.session.forgetHistory()
+  pending.resolve()
+  await answering
+  await h.session.regenerate()
+  assert.equal(h.writes.length, 1)
+  await h.session.submit('Q3')
+  assert.deepEqual(chat(h.requests.at(-1)), [
+    ...firstExchange, { role: 'user', content: 'Q2' }, { role: 'assistant', content: 'A3' },
+    { role: 'user', content: 'Q3' }
+  ])
+  assert.equal(h.writes.at(-1).question, 'Q3')
+  assert.equal(h.writes.at(-1).startsWithFollowUp, true)
+  assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q3', a: 'A4' }])
+  assert.deepEqual(h.writes.at(-1).userContents, ['Q3'])
+})
+
+test('deleting a restored row only forgets that row even when its id differs from sessionId', async () => {
+  const entry = { id: 'old-row', sessionId: 'sid', question: 'Q1', answer: 'A1' }
+  const h = harness(async opts => { opts.onDelta('text', 'ok'); return {} }, { entry })
+  h.session.forgetHistory('other')
+  await h.session.submit('Q2')
+  assert.equal(h.writes[0].turns.length, 2)
+  h.session.forgetHistory('old-row')
+  await h.session.submit('Q3')
+  assert.equal(h.writes[1].question, 'Q3')
+  h.session.forgetHistory('sid')
+  await h.session.submit('Q4')
+  assert.equal(h.writes[2].question, 'Q4')
+})
+
+test('history write failure leaves the successful query with a single terminal event', async () => {
+  const h = harness(async opts => { opts.onDelta('text', 'answer'); return {} }, {
+    history: { upsertBySession() { throw new Error('disk full') } }
+  })
+  await h.session.start()
+  assert.deepEqual(h.events.map(e => e.type), ['start', 'delta', 'done'])
+})

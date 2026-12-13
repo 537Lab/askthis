@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { HistoryEntry } from '@shared/types'
-import { readJsonSafe, writeFileAtomic } from '../utils/fs'
+import { writeFileAtomic } from '../utils/fs'
 
 // A partially corrupted row must not break search, export or conversation restore.
 function isHistoryEntry(value: unknown): value is HistoryEntry {
@@ -21,13 +22,25 @@ function isHistoryEntry(value: unknown): value is HistoryEntry {
 
 export class HistoryStore {
   private path: string
-  private entries: HistoryEntry[] = []
+  private saved?: HistoryEntry[]
   private listeners = new Set<() => void>()
 
   constructor(dir: string) {
     this.path = join(dir, 'history.json')
-    const raw = readJsonSafe<unknown>(this.path)
-    this.entries = Array.isArray(raw) ? raw.filter(isHistoryEntry) : []
+  }
+
+  private get entries(): HistoryEntry[] {
+    if (this.saved) return this.saved
+    // A failed read must be retried, never cached as an empty history.
+    try {
+      const raw: unknown = JSON.parse(readFileSync(this.path, 'utf8'))
+      this.saved = Array.isArray(raw) ? raw.filter(isHistoryEntry) : []
+    } catch (err) {
+      if (err instanceof SyntaxError) throw new Error('Invalid history.json')
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
+      this.saved = []
+    }
+    return this.saved
   }
 
   list(limit?: number): HistoryEntry[] {
@@ -43,9 +56,7 @@ export class HistoryStore {
 
   add(entry: HistoryEntry, limit: number): void {
     if (limit <= 0) return
-    this.entries.unshift(entry)
-    if (this.entries.length > limit) this.entries = this.entries.slice(0, limit)
-    this.persist()
+    this.persist([entry, ...this.entries].slice(0, limit))
   }
 
   /** 按 sessionId 合并更新同会话历史，避免追问或重新生成产生重复记录 */
@@ -55,34 +66,28 @@ export class HistoryStore {
       (e) => e.id === entry.id || (entry.sessionId && e.sessionId === entry.sessionId)
     )
     entry = { ...entry, id: existing?.id ?? entry.id }
-    this.entries = this.entries.filter(
+    const remaining = this.entries.filter(
       (e) => e.id !== entry.id && (!entry.sessionId || e.sessionId !== entry.sessionId)
     )
-    this.entries.unshift(entry)
-    if (this.entries.length > limit) this.entries = this.entries.slice(0, limit)
-    this.persist()
+    this.persist([entry, ...remaining].slice(0, limit))
   }
 
   /** 删除单条历史记录 */
   remove(id: string): boolean {
     const idx = this.entries.findIndex((e) => e.id === id)
     if (idx < 0) return false
-    this.entries.splice(idx, 1)
-    this.persist()
+    this.persist(this.entries.toSpliced(idx, 1))
     return true
   }
 
   clear(): void {
-    this.entries = []
-    this.persist()
+    this.persist([])
   }
 
-  private persist(): void {
-    try {
-      writeFileAtomic(this.path, JSON.stringify(this.entries, null, 2), 0o600)
-    } catch (err) {
-      console.warn('[history] persist failed:', err)
-    }
+  private persist(entries: HistoryEntry[]): void {
+    // Only publish changes that will still be present after restarting.
+    writeFileAtomic(this.path, JSON.stringify(entries, null, 2), 0o600)
+    this.saved = entries
     for (const listener of this.listeners) listener()
   }
 }
