@@ -399,14 +399,11 @@ body.is-mac .sidebar {
 
 /* ---------- modal ---------- */
 
-.modal-overlay {
-  position: fixed;
-  inset: 0;
+.modal::backdrop {
   background: rgba(0, 0, 0, 0.38);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 100;
+}
+.modal[open],
+.modal::backdrop {
   animation: modal-fade 0.12s ease;
 }
 @keyframes modal-fade {
@@ -415,7 +412,9 @@ body.is-mac .sidebar {
   }
 }
 
-.modal {
+.modal[open] {
+  padding: 0;
+  color: inherit;
   width: 400px;
   max-height: 74vh;
   display: flex;

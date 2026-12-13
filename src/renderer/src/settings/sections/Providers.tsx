@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ModelInfo, ProviderConfig, ProviderKind, ProviderPreset, PublicConfig, PublicProvider, ReasoningStyle } from '@shared/types'
 import { localizeError } from '@shared/i18n'
 import { LOCAL_PROVIDER_URL, PROVIDER_PRESETS, providerFromPreset } from '@shared/presets'
@@ -627,14 +627,13 @@ function AddProviderModal({
   const t = useT()
   const patch = useSettingsStore((s) => s.patch)
 
-  /* Esc closes the modal (unless an IME composition is active). */
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const dialog = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const el = dialog.current!
+    el.showModal()
+    el.querySelector('button')!.focus()
+    return () => el.close()
+  }, [])
 
   const add = async (preset: ProviderPreset): Promise<void> => {
     const provider = providerFromPreset(preset)
@@ -643,21 +642,19 @@ function AddProviderModal({
   }
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal__title">{t('providers.addPreset')}</div>
-        <div className="modal__list">
-          {PROVIDER_PRESETS.map((preset) => (
-            <button key={preset.id} className="modal__item" onClick={() => void add(preset)}>
-              <span>{preset.name}</span>
-              {!preset.requiresKey && preset.baseUrl.includes('localhost') ? (
-                <span className="modal__item-hint">{t('providers.localTag')}</span>
-              ) : null}
-            </button>
-          ))}
-        </div>
+    <dialog ref={dialog} className="modal" closedby="any" onClose={onClose} aria-labelledby="preset-title">
+      <div className="modal__title" id="preset-title">{t('providers.addPreset')}</div>
+      <div className="modal__list">
+        {PROVIDER_PRESETS.map((preset) => (
+          <button key={preset.id} className="modal__item" onClick={() => void add(preset)}>
+            <span>{preset.name}</span>
+            {!preset.requiresKey && preset.baseUrl.includes('localhost') ? (
+              <span className="modal__item-hint">{t('providers.localTag')}</span>
+            ) : null}
+          </button>
+        ))}
       </div>
-    </div>
+    </dialog>
   )
 }
 
