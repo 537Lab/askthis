@@ -339,6 +339,7 @@ function PopupCard(): React.JSX.Element {
               source={i === 0 ? store.questionSource : null}
               status={i === store.turns.length - 1 ? store.status : undefined} showReasoning={cfg?.showReasoning ?? true} />
           ))}
+          {store.historySaveFailed ? <div className="turn__error" role="alert">{t('popup.historySaveFailed')}</div> : null}
           {store.status === 'error' && hasTurns ? (
             <div className="recovery">
               <Button size="sm" onClick={() => window.api.popup.regenerate()}>{t('popup.retry')}</Button>

@@ -181,7 +181,7 @@ export interface UsageInfo {
 export type QueryEvent =
   | { type: 'start'; requestId: string; model: string }
   | { type: 'delta'; requestId: string; channel: 'text' | 'reasoning'; delta: string }
-  | { type: 'done'; requestId: string; elapsedMs: number; usage?: UsageInfo; incomplete?: boolean }
+  | { type: 'done'; requestId: string; elapsedMs: number; usage?: UsageInfo; incomplete?: boolean; historySaveFailed?: boolean }
   | { type: 'error'; requestId: string; message: string; restoredPartial?: string }
   | { type: 'aborted'; requestId: string; restoredPartial?: string }
 

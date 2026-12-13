@@ -306,13 +306,13 @@ export class QuerySession {
       }
       question.partial = undefined
       this.messages = [...conversation, { role: 'assistant', content: answer }]
-      this.deps.emit({
+      const done: QueryEvent = {
         type: 'done',
         requestId: reqId,
         elapsedMs: Date.now() - t0,
         usage: result.usage,
         incomplete: !!result.incomplete
-      })
+      }
 
       const current = this.deps.store.get()
       if (
@@ -344,10 +344,13 @@ export class QuerySession {
         }
         try {
           this.deps.history.upsertBySession(entry, current.historyLimit)
+          done.historySaveFailed = false
         } catch (err) {
+          done.historySaveFailed = true
           console.warn('[history] session save failed:', err)
         }
       }
+      this.deps.emit(done)
     } catch (err) {
       if (this.disposed || this.currentReqId !== reqId) return
       // A failed regeneration restores the completed answer already in messages.

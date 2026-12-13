@@ -580,6 +580,7 @@ test('history write failure leaves the successful query with a single terminal e
   })
   await h.session.start()
   assert.deepEqual(h.events.map(e => e.type), ['start', 'delta', 'done'])
+  assert.equal(h.events.at(-1).historySaveFailed, true)
 })
 
 test('empty, reasoning-only and blank streams explain why no answer was saved', async () => {

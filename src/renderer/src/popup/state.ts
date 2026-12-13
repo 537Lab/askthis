@@ -25,6 +25,7 @@ export interface PopupStore {
   questionSource: CaptureSource
   truncated: boolean
   needsPermission: boolean
+  historySaveFailed: boolean
   turns: Turn[]
   /** Last completed answer to the current question, kept through failed retries. */
   completed: Turn | null
@@ -49,6 +50,7 @@ export const usePopupStore = create<PopupStore>((set) => ({
   questionSource: 'none',
   truncated: false,
   needsPermission: false,
+  historySaveFailed: false,
   turns: [],
   completed: null,
   model: '',
@@ -77,6 +79,7 @@ export const usePopupStore = create<PopupStore>((set) => ({
         questionSource: payload.source,
         truncated: !!payload.truncated,
         needsPermission: !!payload.needsPermission,
+        historySaveFailed: false,
         turns: restored ?? (payload.text && !payload.needsPermission ? [newTurn(payload.text)] : []),
         completed: restored?.at(-1) ?? null,
         model: payload.restoredModel ?? ''
@@ -108,7 +111,8 @@ export const usePopupStore = create<PopupStore>((set) => ({
             last.usage = event.usage ?? null
             turns[idx] = last
           }
-          return { status: 'done', turns, completed: last }
+          // A successful write saves all pending turns. A skipped write changes nothing.
+          return { status: 'done', turns, completed: last, historySaveFailed: event.historySaveFailed ?? s.historySaveFailed }
         }
         case 'aborted':
         case 'error': {

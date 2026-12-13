@@ -547,6 +547,23 @@ test('switch replies arriving after another selection or dialog disposal do not 
   assert.deepEqual(h.calls, [])
 })
 
+test('history save warnings last until the conversation is saved or the card is replaced', () => {
+  const { usePopupStore } = loadSource('src/renderer/src/popup/state.ts')
+  const { applyActivate, applyEvent, addUserTurn } = usePopupStore.getState()
+  const failed = () => usePopupStore.getState().historySaveFailed
+  applyActivate({ text: 'One', source: 'selection', autoQuery: true })
+  applyEvent({ type: 'done', historySaveFailed: true })
+  assert.equal(failed(), true)
+  addUserTurn('Two')
+  applyEvent({ type: 'done' })
+  assert.equal(failed(), true)
+  applyEvent({ type: 'done', historySaveFailed: false })
+  assert.equal(failed(), false)
+  applyEvent({ type: 'done', historySaveFailed: true })
+  applyActivate({ text: '', source: 'none', autoQuery: false })
+  assert.equal(failed(), false)
+})
+
 test('unsuccessful retries keep the completed answer, time and usage until a replacement succeeds', () => {
   const { usePopupStore } = loadSource('src/renderer/src/popup/state.ts')
   const { applyActivate, applyEvent, applyDeltas, addUserTurn } = usePopupStore.getState()
