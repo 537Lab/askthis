@@ -132,11 +132,13 @@ export function HistorySection(): React.JSX.Element {
     }
     const start = first.startContainer
     const element = start instanceof Element ? start : start.parentElement
-    const container = element?.closest('pre code, table, .math-inline, .math-block')
-    if (container) {
-      const bounds = container.getBoundingClientRect()
-      if (rect.left < bounds.left || rect.right > bounds.right) {
-        container.scrollLeft += rect.left - bounds.left - Math.max(0, (bounds.width - rect.width) / 2)
+    // A formula in a wide table may need both scrollers to reveal the match.
+    const scrollers = 'pre code, table, .math-inline, .math-block'
+    for (let box = element?.closest(scrollers); box; box = box.parentElement?.closest(scrollers)) {
+      const hit = first.getBoundingClientRect()
+      const bounds = box.getBoundingClientRect()
+      if (hit.left < bounds.left || hit.right > bounds.right) {
+        box.scrollLeft += hit.left - bounds.left - Math.max(0, (bounds.width - hit.width) / 2)
       }
     }
   }, [q, selected?.id])
