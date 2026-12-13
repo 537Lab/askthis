@@ -337,11 +337,6 @@ function PopupCard(): React.JSX.Element {
         </div>
 
         <div className={`composer${hasTurns ? ' composer--conversation' : ''}${draft.length ? ' composer--draft' : ''}`}>
-          {showLatest ? <button className="latest" onClick={() => {
-            followingRef.current = true
-            setShowLatest(false)
-            if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight
-          }}>↓ {t('popup.latest')}</button> : null}
           <div className="composer__field">
             <textarea ref={inputRef} className="composer__input" rows={1} value={draft} style={{ maxHeight: maxInputHeight }}
               aria-label={hasTurns ? t('popup.ask.placeholder') : t('popup.placeholder')}
@@ -355,6 +350,15 @@ function PopupCard(): React.JSX.Element {
                   if (!e.repeat) submit()
                 }
               }} />
+            {showLatest ? (
+              <button className="latest" title={t('popup.latest')} aria-label={t('popup.latest')} onClick={() => {
+                followingRef.current = true
+                setShowLatest(false)
+                if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight
+              }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3v13m-6-6 6 6 6-6M5 21h14" /></svg>
+              </button>
+            ) : null}
             {busy ? (
               <button className="composer__action composer__action--stop" aria-label={t('popup.stop')} title={t('popup.stop')} onClick={() => window.api.popup.stop()}><StopIcon size={13} /></button>
             ) : (
