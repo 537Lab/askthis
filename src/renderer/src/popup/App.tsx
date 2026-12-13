@@ -160,6 +160,15 @@ function PopupCard(): React.JSX.Element {
     if (inputRef.current) fitDraft(inputRef.current, maxInputHeight)
   }, [draft, store.activationSeq, maxInputHeight])
 
+  // Starting a question or a retry brings that turn into view. Changing a
+  // default without a new request leaves the reader where they were.
+  useLayoutEffect(() => {
+    if (!busy) return
+    followingRef.current = true
+    setShowLatest(false)
+    if (keyContextRef.current.switcherOpen) closeSwitcher()
+  }, [busy])
+
   // Follow new text only while the reader is at the bottom. Scrolling up is an
   // explicit opt-out; never drag someone away from an earlier answer.
   useLayoutEffect(() => {
@@ -267,8 +276,6 @@ function PopupCard(): React.JSX.Element {
   const submit = (): void => {
     const text = draft.trim()
     if (!text || composingRef.current || ['waiting', 'streaming'].includes(usePopupStore.getState().status)) return
-    followingRef.current = true
-    setShowLatest(false)
     setDraft('')
     usePopupStore.getState().addUserTurn(text)
     window.api.popup.send(text)
