@@ -170,7 +170,7 @@ export class QuerySession {
     const cfg = this.deps.store.get()
     const prompt = cfg.prompts.find((p) => p.id === cfg.activePromptId) ?? cfg.prompts[0]
     const tpl = prompt?.template || '{{text}}'
-    if (tpl.includes('{{text}}')) return tpl.replaceAll('{{text}}', text)
+    if (tpl.includes('{{text}}')) return tpl.replaceAll('{{text}}', () => text)
     return text
   }
 

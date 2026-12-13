@@ -510,3 +510,11 @@ test('disabling history before completion suppresses the in-flight write', async
   await h.session.start()
   assert.equal(h.writes.length, 0)
 })
+
+test('template preserves literal replacement patterns in selected text', async () => {
+  const text = "code $$ $& $` $' {{text}}"
+  const h = harness(async opts => { opts.onDelta('text', 'ok'); return {} }, { capture: { text, source: 'selection' } })
+  h.config.prompts[0].template = 'A{{text}}B{{text}}C'
+  await h.session.start()
+  assert.equal(chat(h.requests[0])[0].content, 'A' + text + 'B' + text + 'C')
+})
