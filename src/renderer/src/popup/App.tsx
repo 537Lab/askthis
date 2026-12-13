@@ -163,7 +163,7 @@ function PopupCard(): React.JSX.Element {
   useLayoutEffect(() => {
     const body = bodyRef.current
     if (body && followingRef.current) body.scrollTop = body.scrollHeight
-  }, [store.turns, store.status])
+  }, [store.turns, store.status, draft])
 
   useEffect(() => {
     const onKey = async (e: KeyboardEvent): Promise<void> => {

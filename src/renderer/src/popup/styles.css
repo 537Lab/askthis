@@ -120,7 +120,7 @@ html, body { background: transparent; overflow: hidden; }
 .composer--conversation .composer__field:hover { border-color: var(--border); background: var(--bg); }
 .composer--conversation .composer__field:focus-within,
 .composer--draft .composer__field { border-color: var(--popup-focus); background: var(--bg); }
-.composer__input { display: block; flex: 1; min-width: 0; width: 100%; max-height: 108px; resize: none; padding: 2px 0; border: none; outline: none; background: none; color: var(--text); font-family: inherit; font-size: 13px; line-height: 22px; }
+.composer__input { display: block; field-sizing: content; flex: 1; min-width: 0; width: 100%; max-height: 108px; resize: none; padding: 2px 0; border: none; outline: none; background: none; color: var(--text); font-family: inherit; font-size: 13px; line-height: 22px; }
 .popup-shell--empty .composer__input { font-size: 15px; }
 .composer__input::placeholder { color: var(--popup-muted); }
 .composer__action, .latest { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: none; border-radius: 7px; cursor: pointer; }
