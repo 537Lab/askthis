@@ -18,7 +18,7 @@ export function HistorySection(): React.JSX.Element {
   const [selectionMode, setSelectionMode] = useState(false)
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set())
   const [retryLoad, setRetryLoad] = useState<(() => void) | null>(null)
-  const [actionError, setActionError] = useState('')
+  const [actionError, setActionError] = useState<{ key: string; id?: string }>()
   const activeItem = useRef<HTMLButtonElement>(null)
   const turnsRef = useRef<HTMLDivElement>(null)
   const copyTimer = useRef<number | undefined>(undefined)
@@ -107,12 +107,12 @@ export function HistorySection(): React.JSX.Element {
   const exportEntries = getHistoryExportEntries(filtered, selectionMode, checkedIds)
   const allChecked = filtered.length > 0 && exportEntries.length === filtered.length
 
-  const runAction = async (action: Promise<void | boolean>, failure: string): Promise<void> => {
-    setActionError('')
+  const runAction = async (action: Promise<void | boolean>, key: string, id?: string): Promise<void> => {
+    setActionError(undefined)
     try {
-      if ((await action) === false) setActionError(failure)
+      if ((await action) === false) setActionError({ key, id })
     } catch {
-      setActionError(failure)
+      setActionError({ key, id })
     }
   }
 
@@ -170,7 +170,9 @@ export function HistorySection(): React.JSX.Element {
       ) : null}
 
       <Section title={t('nav.history')}>
-        {actionError ? <div className="banner" role="alert">{t(actionError)}</div> : null}
+        {actionError && (!actionError.id || actionError.id === selected?.id) ? (
+          <div className="banner" role="alert">{t(actionError.key)}</div>
+        ) : null}
         <div className="history-toolbar">
           <div className="history-search">
             <SearchIcon size={14} />
@@ -182,7 +184,7 @@ export function HistorySection(): React.JSX.Element {
               aria-label={t('history.search')}
               onChange={(e) => {
                 setQuery(e.target.value)
-                setCheckedIds(new Set())
+                if (e.target.value.trim().toLowerCase() !== q) setCheckedIds(new Set())
               }}
             />
           </div>
@@ -207,7 +209,7 @@ export function HistorySection(): React.JSX.Element {
           {!selectionMode ? (
             <ConfirmButton
               label={t('general.history.clear')}
-              confirmLabel={t('common.confirmDelete')}
+              confirmLabel={t('general.history.clearConfirm', { count: entries.length })}
               cancelLabel={t('common.cancel')}
               disabled={entries.length === 0}
               onConfirm={() => runAction(window.api.history.clear(), 'history.clearFailed')}
@@ -306,7 +308,7 @@ export function HistorySection(): React.JSX.Element {
                   <Button
                     size="sm"
                     variant="primary"
-                    onClick={() => void runAction(window.api.history.reopen(selected.id), 'history.reopenFailed')}
+                    onClick={() => void runAction(window.api.history.reopen(selected.id), 'history.reopenFailed', selected.id)}
                   >
                     {t('history.reopen')}
                   </Button>
@@ -327,7 +329,7 @@ export function HistorySection(): React.JSX.Element {
                     label={t('history.delete')}
                     confirmLabel={t('common.confirmDelete')}
                     cancelLabel={t('common.cancel')}
-                    onConfirm={() => runAction(window.api.history.delete(selected.id), 'history.deleteFailed')}
+                    onConfirm={() => runAction(window.api.history.delete(selected.id), 'history.deleteFailed', selected.id)}
                   />
                 </div>
               </div>
