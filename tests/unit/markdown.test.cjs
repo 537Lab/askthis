@@ -5,7 +5,7 @@ const React = require('react')
 
 function markdownHarness({ writeText = () => Promise.resolve(), onCopyCode } = {}) {
   class Element {
-    constructor(tag, text = '') { this.tag = tag; this.textContent = text; this.children = []; this.attrs = {}; this.listeners = {}; this.className = ''; this.classList = { add() {} } }
+    constructor(tag, text = '') { this.tag = tag; this.textContent = text; this.children = []; this.childNodes = this.children; this.attrs = {}; this.listeners = {}; this.className = ''; this.classList = { add() {} } }
     append(...children) { for (const child of children) { child.parent = this; this.children.push(child) } }
     prepend(child) { child.parent = this; this.children.unshift(child) }
     remove() { this.parent.children = this.parent.children.filter((child) => child !== this) }
@@ -17,7 +17,7 @@ function markdownHarness({ writeText = () => Promise.resolve(), onCopyCode } = {
   }
   const pre = new Element('pre'), code = new Element('code', 'const x = 1\n')
   code.className = 'language-js'; pre.append(code)
-  const root = { querySelectorAll: () => [pre] }, layoutEffects = [], timers = new Map()
+  const root = { childNodes: [], querySelectorAll: () => [pre], contains: (item) => item === pre }, layoutEffects = [], timers = new Map()
   let timerId = 0
   const { Markdown } = loadSource('src/renderer/src/shared/markdown.tsx', {
     react: { ...React, useRef: (value) => ({ current: value }), useMemo: (fn) => fn(), useLayoutEffect: (fn) => layoutEffects.push(fn) },
@@ -27,7 +27,10 @@ function markdownHarness({ writeText = () => Promise.resolve(), onCopyCode } = {
   } })
   const tree = Markdown({ text: '```js\nconst x = 1\n```', onCopyCode, copyLabel: 'Copy', copiedLabel: 'Copied' })
   tree.props.ref.current = root
-  const setup = () => layoutEffects[0]()
+  const setup = () => {
+    const cleanups = layoutEffects.map((effect) => effect())
+    return () => cleanups.forEach((cleanup) => cleanup?.())
+  }
   const cleanup = setup()
   assert.ok(pre.querySelector('.at-code-bar'), 'the toolbar must exist when the parent measures scrollHeight in the layout phase')
   const button = () => pre.querySelector('.at-code-bar').children[1]

@@ -79,14 +79,37 @@ export function Markdown({
 
   const html = useMemo(() => renderSafeMarkdown(text), [text])
 
+  const originals = useRef(new WeakMap<ChildNode, Node>())
+  const toolbars = useRef(new Map<HTMLPreElement, () => void>())
+
   // Finish adding toolbars before the popup measures the bottom of the answer.
   useLayoutEffect(() => {
     const root = containerRef.current
     if (!root) return
-    const cleanups: Array<() => void> = []
-    const pres = Array.from(root.querySelectorAll('pre'))
-    for (const pre of pres) {
-      if (pre.querySelector('.at-code-bar')) continue
+
+    // Markdown can reinterpret earlier lines (e.g. reference links). Compare the
+    // sanitized blocks before adding toolbars so unchanged blocks stay mounted.
+    const next = document.createElement('div')
+    next.innerHTML = html
+    const blocks = Array.from(next.childNodes)
+    for (const [i, block] of blocks.entries()) {
+      const live = root.childNodes[i]
+      if (live && block.isEqualNode(originals.current.get(live) ?? live)) continue
+      if (block instanceof Element && (block.matches('pre') || block.querySelector('pre'))) {
+        originals.current.set(block, block.cloneNode(true))
+      }
+      if (live) live.replaceWith(block)
+      else root.append(block)
+    }
+    while (root.childNodes.length > blocks.length) root.lastChild!.remove()
+
+    for (const [pre, dispose] of toolbars.current) {
+      if (root.contains(pre)) continue
+      dispose()
+      toolbars.current.delete(pre)
+    }
+    for (const pre of root.querySelectorAll('pre')) {
+      if (toolbars.current.has(pre)) continue
       const codeEl = pre.querySelector('code')
       const codeText = (codeEl?.textContent ?? pre.textContent ?? '').replace(/\n$/, '')
       const langMatch = codeEl?.className.match(/\blanguage-([a-z0-9_+-]+)/i)
@@ -137,7 +160,7 @@ export function Markdown({
         }, 1600)
       }
       btn.addEventListener('click', onClick)
-      cleanups.push(() => {
+      toolbars.current.set(pre, () => {
         disposed = true
         window.clearTimeout(timerId)
         btn.removeEventListener('click', onClick)
@@ -147,13 +170,14 @@ export function Markdown({
       bar.append(langSpan, btn, errorLabel)
       pre.prepend(bar)
     }
-
-    return () => {
-      for (const cleanup of cleanups) cleanup()
-    }
   }, [html, copyLabel, copiedLabel])
 
-  return <div ref={containerRef} className={className} dangerouslySetInnerHTML={{ __html: html }} />
+  useLayoutEffect(() => () => {
+    for (const dispose of toolbars.current.values()) dispose()
+    toolbars.current.clear()
+  }, [copyLabel, copiedLabel])
+
+  return <div ref={containerRef} className={className} />
 }
 
 function escapeHtml(s: string): string {
