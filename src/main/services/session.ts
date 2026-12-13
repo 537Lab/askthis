@@ -22,8 +22,8 @@ interface SessionQuestion {
   messageIndex: number
   historyIndex: number
   forgotten?: boolean
-  /** Visible unfinished answer, kept only for a live follow-up. */
-  partial?: { content: string; answer: string }
+  /** Unfinished turn, kept only for a live follow-up. */
+  partial?: { content: string; answer?: string }
 }
 
 export interface SessionDeps {
@@ -132,12 +132,10 @@ export class QuerySession {
       this.initialText = t
       await this.run(this.wrap(t), t)
     } else {
-      const previous = this.currentQuestion
-      if (previous?.partial) {
-        this.messages.push(
-          { role: 'user', content: previous.partial.content },
-          { role: 'assistant', content: previous.partial.answer }
-        )
+      const partial = this.currentQuestion?.partial
+      if (partial) {
+        this.messages.push({ role: 'user', content: partial.content })
+        if (partial.answer) this.messages.push({ role: 'assistant', content: partial.answer })
       }
       await this.run(t, t)
     }
@@ -359,6 +357,10 @@ export class QuerySession {
         restoredPartial = undefined
       }
       if (ctrl.signal.aborted) {
+        // Stopping an automatic lookup before its first word still leaves the selection in view.
+        if (question.initial && this.source === 'selection' && !this.messages.length && !question.partial?.answer) {
+          question.partial = { content: userContent }
+        }
         this.deps.emit({ type: 'aborted', requestId: reqId, restoredPartial })
         return
       }

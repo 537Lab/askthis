@@ -600,6 +600,25 @@ test('empty, reasoning-only and blank streams explain why no answer was saved', 
   }
 })
 
+test('stopping before the first text keeps the selection only in live follow-ups', async () => {
+  const h = harness(async (opts, call) => {
+    if (call <= 2) {
+      if (call === 2) opts.onDelta('reasoning', 'private')
+      h.session.stop()
+    } else opts.onDelta('text', 'A2')
+    return {}
+  })
+  await h.session.start()
+  await h.session.regenerate()
+  assert.deepEqual(chat(h.requests[1]), [{ role: 'user', content: 'T1:Q1' }])
+  assert.equal(h.writes.length, 0)
+  await h.session.submit('translate the last word')
+  const followUp = { role: 'user', content: 'translate the last word' }
+  assert.deepEqual(chat(h.requests[2]), [{ role: 'user', content: 'T1:Q1' }, followUp])
+  assert.deepEqual(h.writes[0].turns, [{ q: followUp.content, a: 'A2' }])
+  assert.deepEqual(h.writes[0].userContents, [followUp.content])
+})
+
 test('a follow-up can continue a stopped selection without saving the partial turn', async () => {
   const h = harness(async (opts, call) => {
     if (call === 1) {
