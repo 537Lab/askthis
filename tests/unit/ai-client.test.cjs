@@ -384,6 +384,16 @@ test('SSE mislabeled as JSON still streams and can be stopped before EOF', { tim
   assert.equal(fixture.cancelled, true)
 })
 
+test('a connection test reports an explicit failed generation even on HTTP 200', async () => {
+  for (const [reason, code] of [['content_filter', 'CONTENT_FILTERED'], ['error', 'UPSTREAM_UNAVAILABLE']]) {
+    const payload = { choices: [{ message: { content: null }, finish_reason: reason }] }
+    const { testProvider } = client(async () => Response.json(payload))
+    const result = await testProvider({ provider: provider(), model: 'm' })
+    assert.equal(result.ok, false)
+    assert.equal(result.message, code)
+  }
+})
+
 test('failed generations cannot become successful when followed by DONE', async () => {
   for (const [reason, code] of [['content_filter', 'CONTENT_FILTERED'], ['error', 'UPSTREAM_UNAVAILABLE']]) {
     const data = oaDelta('unfinished') + 'data: {"choices":[{"finish_reason":"' + reason + '"}]}\n\ndata: [DONE]\n\n'

@@ -635,7 +635,7 @@ export function t(
 ): string {
   let s = dictionaries[locale]?.[key] ?? dictionaries['zh-CN'][key] ?? key
   if (vars) {
-    for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v))
+    for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, () => String(v))
   }
   return s
 }

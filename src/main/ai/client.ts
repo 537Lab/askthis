@@ -99,10 +99,12 @@ export async function testProvider(
     )
     const json = (await res.json()) as any
     if (json?.error) throw providerError(json.error, provider)
-    const msg = json?.choices?.[0]?.message
+    const choice = json?.choices?.[0]
+    checkFinishReason(choice?.finish_reason)
+    const msg = choice?.message
     if (!msg || typeof msg !== 'object' || Array.isArray(msg)) throw new AIError('Invalid model response')
     const sample: string =
-      msg?.content || msg?.reasoning_content || msg?.reasoning || msg?.reasoning_text || ''
+      msg.content || msg.reasoning_content || msg.reasoning || msg.reasoning_text || ''
     if (typeof sample !== 'string') throw new AIError('Invalid model response')
     return {
       ok: true,
@@ -223,10 +225,7 @@ async function streamOpenAICompatible(opts: StreamOptions, signal: AbortSignal):
         }
       }
       const reason = choice?.finish_reason
-      if (reason === 'content_filter' || reason === 'error') {
-        const code = reason === 'content_filter' ? 'CONTENT_FILTERED' : 'UPSTREAM_UNAVAILABLE'
-        throw new AIError(`Generation stopped: ${reason}`, undefined, undefined, code, false)
-      }
+      checkFinishReason(reason)
       if (reason) sawStopMarker = true
       if (reason === 'length') hitTokenLimit = true
       if (json.usage) usage = normalizeUsage(json.usage)
@@ -367,6 +366,12 @@ async function postJson(
   }
   await checkResponse(res, url, signal)
   return res
+}
+
+function checkFinishReason(reason?: string): void {
+  if (reason !== 'content_filter' && reason !== 'error') return
+  const code = reason === 'content_filter' ? 'CONTENT_FILTERED' : 'UPSTREAM_UNAVAILABLE'
+  throw new AIError(`Generation stopped: ${reason}`, undefined, undefined, code, false)
 }
 
 function providerError(error: { message?: string; code?: string; type?: string }, provider: ProviderConfig): AIError {

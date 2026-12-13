@@ -569,3 +569,10 @@ test('history detail shows the incomplete answer notice', async () => {
   const { render } = await historyHarness({ list: async () => [{ ...historyRows[0], turns }] })
   assert.ok(find(render(), el => el.props?.children === 'popup.incomplete'))
 })
+
+test('model replies and diagnostics keep dollar signs in both interface languages', () => {
+  const { t } = loadSource('src/shared/i18n.ts')
+  const sample = 'Check $& and $$'
+  assert.equal(t('zh-CN', 'providers.test.okSample', { ms: 7, sample }), '连接正常（7 ms）：' + sample)
+  assert.equal(t('en-US', 'providers.test.fail', { msg: sample }), 'Failed: ' + sample)
+})
