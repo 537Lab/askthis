@@ -579,7 +579,8 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
       {a ? (
         <Markdown
           className="turn__a"
-          text={a}
+          // Hold a split fence marker until the next chunk or completion.
+          text={active ? a.replace(/\n(?:`{1,2}|~{1,2})$/, '\n') : a}
           onCopyCode={window.api.popup.copy}
           copyLabel={t('popup.copyCode')}
           copiedLabel={t('popup.codeCopied')}
