@@ -20,6 +20,7 @@ export function HistorySection(): React.JSX.Element {
   const [retryLoad, setRetryLoad] = useState<(() => void) | null>(null)
   const [actionError, setActionError] = useState<{ key: string; id?: string }>()
   const activeItem = useRef<HTMLButtonElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
   const turnsRef = useRef<HTMLDivElement>(null)
   const copyTimer = useRef<number | undefined>(undefined)
   const exportTimer = useRef<number | undefined>(undefined)
@@ -74,7 +75,8 @@ export function HistorySection(): React.JSX.Element {
     })
   }, [entries, q])
 
-  const selected = filtered.find((e) => e.id === selectedId) ?? filtered[0]
+  const selectedIndex = Math.max(0, filtered.findIndex((e) => e.id === selectedId))
+  const selected = filtered[selectedIndex]
   const copyLabel = copy && copy.id === selected?.id
     ? copy.label
     : (selected?.turns?.length ?? 0) > 1 ? 'history.copyAnswers' : 'history.copyAnswer'
@@ -194,8 +196,21 @@ export function HistorySection(): React.JSX.Element {
             <SearchIcon size={14} />
             <input
               type="search"
+              ref={searchRef}
               className="history-search__input"
               value={query}
+              onKeyDown={(e) => {
+                if (!selected || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 ||
+                    e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  turnsRef.current?.focus({ preventScroll: true })
+                } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                  e.preventDefault()
+                  const next = filtered[selectedIndex + (e.key === 'ArrowDown' ? 1 : -1)]
+                  if (next) setSelectedId(next.id)
+                }
+              }}
               placeholder={t('history.search')}
               aria-label={t('history.search')}
               onChange={(e) => {
@@ -306,7 +321,16 @@ export function HistorySection(): React.JSX.Element {
                   </span>
                 </div>
 
-                <div className="history-detail__turns" ref={turnsRef}>
+                <div
+                  className="history-detail__turns"
+                  ref={turnsRef}
+                  tabIndex={0}
+                  role="region"
+                  aria-label={selected.question}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') searchRef.current?.focus()
+                  }}
+                >
                   {turnsOf(selected).map((turn, idx) => (
                     <div key={`${selected.id}:${idx}`} className="history-turn">
                       <div className="history-turn__q">{turn.q}</div>
