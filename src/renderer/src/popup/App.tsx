@@ -382,7 +382,8 @@ function PopupCard(): React.JSX.Element {
                 <StopIcon size={13} />
               </button>
             ) : (
-              <button key="send" className="composer__action" aria-label={t('popup.send')} title={t('popup.send')} disabled={!draft.trim()} onClick={submit}>
+              <button key="send" className="composer__action" aria-label={t('popup.send')} title={t('popup.send')} disabled={!draft.trim()}
+                onMouseDown={(event) => event.preventDefault()} onClick={submit}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" /></svg>
               </button>
             )}
