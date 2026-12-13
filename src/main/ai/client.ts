@@ -199,16 +199,7 @@ async function streamOpenAICompatible(opts: StreamOptions, signal: AbortSignal):
         sawStopMarker = true
         break
       }
-      let json: any
-      try {
-        json = JSON.parse(payload)
-      } catch {
-        throw new AIError('Invalid streaming response: malformed JSON')
-      }
-      if (!json || typeof json !== 'object' || Array.isArray(json)) {
-        throw new AIError('Invalid streaming response: expected an object')
-      }
-      if (json.error) throw providerError(json.error, provider)
+      const json = parseStreamEvent(payload, provider)
       const choice = json.choices?.[0]
       const delta = choice?.delta ?? choice?.message
       if (delta) {
@@ -291,15 +282,7 @@ async function streamAnthropic(opts: StreamOptions, signal: AbortSignal): Promis
       signal.throwIfAborted()
       const payload = data.trim()
       if (!payload) continue
-      let json: any
-      try {
-        json = JSON.parse(payload)
-      } catch {
-        throw new AIError('Invalid streaming response: malformed JSON')
-      }
-      if (!json || typeof json !== 'object' || Array.isArray(json)) {
-        throw new AIError('Invalid streaming response: expected an object')
-      }
+      const json = parseStreamEvent(payload, provider)
       switch (json.type) {
         case 'message_start': {
           const u = json.message?.usage
@@ -327,8 +310,6 @@ async function streamAnthropic(opts: StreamOptions, signal: AbortSignal): Promis
         }
         case 'message_stop':
           return { usage, incomplete: hitTokenLimit }
-        case 'error':
-          throw providerError(json.error ?? {}, provider)
       }
     }
   } catch (err) {
@@ -374,6 +355,20 @@ async function postJson(
   }
   await checkResponse(res, url, signal)
   return res
+}
+
+function parseStreamEvent(payload: string, provider: ProviderConfig): any {
+  let json
+  try {
+    json = JSON.parse(payload)
+  } catch {
+    throw new AIError('Invalid streaming response: malformed JSON')
+  }
+  if (!json || typeof json !== 'object' || Array.isArray(json)) {
+    throw new AIError('Invalid streaming response: expected an object')
+  }
+  if (json.error || json.type === 'error') throw providerError(json.error ?? {}, provider)
+  return json
 }
 
 function checkFinishReason(reason?: string): void {

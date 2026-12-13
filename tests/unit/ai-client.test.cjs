@@ -380,10 +380,13 @@ test('Anthropic gateways returning one JSON message preserve block order, usage 
   }
 })
 
-test('OpenAI HTTP 200 JSON quota errors do not trigger a network retry', async () => {
-  const { streamChat } = client(async () => Response.json({ error: { code: 'insufficient_quota', message: 'Quota exhausted' } }))
-  await assert.rejects(streamChat(options()), err => err.code === 'INSUFFICIENT_QUOTA' && err.retryable === false)
-})
+for (const kind of ['openai-compatible', 'anthropic']) {
+  test(kind + ': HTTP 200 JSON quota errors do not trigger a network retry', async () => {
+    const { streamChat } = client(async () => Response.json({ error: { code: 'insufficient_quota', message: 'Quota exhausted' } }))
+    await assert.rejects(streamChat(options({ provider: provider(kind) })),
+      err => err.code === 'INSUFFICIENT_QUOTA' && err.retryable === false)
+  })
+}
 
 test('SSE mislabeled as JSON still streams and can be stopped before EOF', { timeout: 2000 }, async (t) => {
   const fixture = response(oaDelta('first'), { close: false })
