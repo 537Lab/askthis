@@ -156,3 +156,13 @@ test('an unfinished display keeps its line breaks and signs without absorbing th
   assert.ok(html.includes('<code data-tex="">\\[\na\n+ b</code>'))
   assert.ok(html.includes('<pre><code class="language-js">a + b'))
 })
+
+test('multiline displays close before hard breaks or punctuation without crossing a heading', () => {
+  const { renderSafeMarkdown } = loadSource('src/renderer/src/shared/markdown.tsx', {
+    dompurify: { __esModule: true, default: { sanitize: (html) => html } }
+  })
+  const html = renderSafeMarkdown('$$\nx\n- y\n\n## Result\n$$\na\n- b\n$$  \nNext\n\\[\nc\n+ d\n\\]。')
+  assert.ok(html.includes('<code data-tex="">$$\nx\n- y</code>') && html.includes('<h2>Result</h2>'))
+  assert.ok(html.includes('<code data-math="">$$\na\n- b\n$$</code>') && html.includes('<p>Next</p>'))
+  assert.ok(html.includes('<code data-math="">\\[\nc\n+ d\n\\]</code>') && html.includes('。'))
+})

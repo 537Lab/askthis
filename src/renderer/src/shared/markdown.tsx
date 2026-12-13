@@ -14,12 +14,14 @@ const markdown = new Marked({
     start: (src) => src.search(/\n(?:\$\$|\\\[)/),
     tokenizer(src) {
       const raw = displayMath.exec(src)?.[0]
-      if (raw && (!src[raw.length] || src[raw.length] === '\n')) return { type: 'mathBlock', raw, text: raw }
-      // Keep a leading minus sign literal until the display closes or a new block starts.
-      if (!raw && /^(?:\$\$|\\\[)[ \t]*\n/.test(src)) {
-        const [partial] = src.split(/\n[ \t]*(?=\n|#{1,6}\s|`{3}|~{3})/, 1)
+      // A standalone opener can close before punctuation or a Markdown hard break.
+      if (/^(?:\$\$|\\\[)[ \t]*\n/.test(src)) {
+        const [block] = (raw ?? src).split(/\n\s*(?=#{1,6}\s|`{3}|~{3})/, 1)
+        if (block === raw) return { type: 'mathBlock', raw, text: raw }
+        const [partial] = block.split(/\n[ \t]*\n/, 1)
         return { type: 'mathBlock', raw: partial, text: partial, pending: true }
       }
+      if (raw && (!src[raw.length] || src[raw.length] === '\n')) return { type: 'mathBlock', raw, text: raw }
     },
     renderer: ({ text, pending }) => `<p><code ${pending ? 'data-tex' : 'data-math'}="">${escapeHtml(text)}</code></p>\n`
   }, {
