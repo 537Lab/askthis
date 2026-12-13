@@ -151,14 +151,17 @@ export function ConfirmButton({
 }
 
 export function Switch({
+  label,
   checked,
   onChange
 }: {
+  label: string
   checked: boolean
   onChange: (next: boolean) => void
 }): React.JSX.Element {
   return (
     <button
+      aria-label={label}
       role="switch"
       aria-checked={checked}
       className={`at-switch${checked ? ' at-switch--on' : ''}`}
@@ -175,6 +178,7 @@ export function Switch({
  * adopted when they don't echo our own commit.
  */
 export function Field({
+  id,
   value,
   onCommit,
   multiline = false,
@@ -185,6 +189,7 @@ export function Field({
   width,
   secret = false
 }: {
+  id: string
   value: string
   onCommit: (v: string) => false | void | Promise<unknown>
   multiline?: boolean
@@ -237,6 +242,7 @@ export function Field({
   if (multiline) {
     return (
       <textarea
+        id={id}
         className={`at-textarea${mono ? ' at-textarea--mono' : ''}`}
         value={local}
         rows={rows ?? 5}
@@ -250,6 +256,7 @@ export function Field({
   }
   return (
     <input
+      id={id}
       className="at-input"
       type={secret ? 'password' : 'text'}
       value={local}
@@ -269,6 +276,7 @@ export function Field({
 }
 
 export function NumberField({
+  id,
   value,
   onCommit,
   min,
@@ -277,6 +285,7 @@ export function NumberField({
   suffix,
   disabled
 }: {
+  id: string
   value: number
   onCommit: (v: number) => Promise<unknown>
   min?: number
@@ -319,6 +328,7 @@ export function NumberField({
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
       <input
+        id={id}
         className="at-input"
         style={{ width, textAlign: 'center' }}
         inputMode="numeric"
@@ -339,11 +349,13 @@ export function NumberField({
 
 export function Row({
   label,
+  htmlFor,
   desc,
   children,
   stack
 }: {
   label: string
+  htmlFor?: string
   desc?: string
   children?: ReactNode
   stack?: boolean
@@ -351,7 +363,11 @@ export function Row({
   return (
     <div className={`at-row${stack ? ' at-row--stack' : ''}`}>
       <div className="at-row__text">
-        <div className="at-row__label">{label}</div>
+        {htmlFor ? (
+          <label className="at-row__label" htmlFor={htmlFor}>{label}</label>
+        ) : (
+          <div className="at-row__label">{label}</div>
+        )}
         {desc ? <div className="at-row__desc">{desc}</div> : null}
       </div>
       <div className="at-row__control">{children}</div>

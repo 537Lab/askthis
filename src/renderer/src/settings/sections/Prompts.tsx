@@ -90,16 +90,17 @@ export function PromptsSection(): React.JSX.Element {
         <div className="prov-detail" key={editing.id}>
           <div className="form-grid">
             <div>
-              <label className="form-field__label">{t('prompts.nameField')}</label>
-              <Field value={editing.name} onCommit={(v) => {
+              <label htmlFor="prompt-name" className="form-field__label">{t('prompts.nameField')}</label>
+              <Field id="prompt-name" value={editing.name} onCommit={(v) => {
                 const name = v.trim()
                 return name && name !== editing.name ? update({ name }) : false
               }} />
             </div>
 
             <div>
-              <label className="form-field__label">{t('prompts.system')}</label>
+              <label htmlFor="prompt-system" className="form-field__label">{t('prompts.system')}</label>
               <Field
+                id="prompt-system"
                 multiline
                 mono
                 rows={9}
@@ -109,8 +110,9 @@ export function PromptsSection(): React.JSX.Element {
             </div>
 
             <div>
-              <label className="form-field__label">{t('prompts.template')}</label>
+              <label htmlFor="prompt-template" className="form-field__label">{t('prompts.template')}</label>
               <Field
+                id="prompt-template"
                 multiline
                 mono
                 rows={3}

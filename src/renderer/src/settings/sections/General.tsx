@@ -85,10 +85,11 @@ export function GeneralSection(): React.JSX.Element {
     <>
       <Section>
         <Row label={t('general.launchAtLogin')}>
-          <Switch checked={config.launchAtLogin} onChange={() => void patch((latest) => ({ launchAtLogin: !latest.launchAtLogin }))} />
+          <Switch label={t('general.launchAtLogin')} checked={config.launchAtLogin} onChange={() => void patch((latest) => ({ launchAtLogin: !latest.launchAtLogin }))} />
         </Row>
-        <Row label={t('general.language')}>
+        <Row label={t('general.language')} htmlFor="language">
           <select
+            id="language"
             className="at-select"
             style={{ width: 176 }}
             value={config.locale}
@@ -99,8 +100,9 @@ export function GeneralSection(): React.JSX.Element {
             <option value="en-US">English</option>
           </select>
         </Row>
-        <Row label={t('general.theme')}>
+        <Row label={t('general.theme')} htmlFor="theme">
           <select
+            id="theme"
             className="at-select"
             style={{ width: 176 }}
             value={config.theme}
@@ -114,8 +116,9 @@ export function GeneralSection(): React.JSX.Element {
       </Section>
 
       <Section title={t('general.section.capture')}>
-        <Row label={t('general.selectionMode')}>
+        <Row label={t('general.selectionMode')} htmlFor="selection-mode">
           <select
+            id="selection-mode"
             className="at-select"
             style={{ width: 176 }}
             value={config.selectionMode}
@@ -129,16 +132,18 @@ export function GeneralSection(): React.JSX.Element {
         {config.selectionMode === 'auto' ? (
           <Row label={t('general.clipboardFallback')}>
             <Switch
+              label={t('general.clipboardFallback')}
               checked={config.clipboardFallback}
               onChange={(v) => void patch({ clipboardFallback: v })}
             />
           </Row>
         ) : null}
         <Row label={t('general.hideOnBlur')}>
-          <Switch checked={config.hideOnBlur} onChange={() => void patch((latest) => ({ hideOnBlur: !latest.hideOnBlur }))} />
+          <Switch label={t('general.hideOnBlur')} checked={config.hideOnBlur} onChange={() => void patch((latest) => ({ hideOnBlur: !latest.hideOnBlur }))} />
         </Row>
-        <Row label={t('general.windowWidth')}>
+        <Row label={t('general.windowWidth')} htmlFor="window-width">
           <NumberField
+            id="window-width"
             value={config.windowWidth}
             min={320}
             max={720}
@@ -146,8 +151,9 @@ export function GeneralSection(): React.JSX.Element {
             onCommit={(v) => patch({ windowWidth: v })}
           />
         </Row>
-        <Row label={t('general.maxWindowHeight')}>
+        <Row label={t('general.maxWindowHeight')} htmlFor="max-window-height">
           <NumberField
+            id="max-window-height"
             value={config.maxWindowHeight}
             min={200}
             max={900}
@@ -159,10 +165,11 @@ export function GeneralSection(): React.JSX.Element {
 
       <Section title={t('general.history')}>
         <Row label={t('general.history.enabled')}>
-          <Switch checked={config.historyEnabled} onChange={() => void patch((latest) => ({ historyEnabled: !latest.historyEnabled }))} />
+          <Switch label={t('general.history.enabled')} checked={config.historyEnabled} onChange={() => void patch((latest) => ({ historyEnabled: !latest.historyEnabled }))} />
         </Row>
-        <Row label={t('general.history.limit')}>
+        <Row label={t('general.history.limit')} htmlFor="history-limit">
           <NumberField
+            id="history-limit"
             value={config.historyLimit}
             min={0}
             max={500}

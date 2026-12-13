@@ -28,6 +28,7 @@ export function ProvidersSection(): React.JSX.Element {
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, justifyContent: 'space-between' }}>
             <span>{t('providers.security.noEncryption')}</span>
             <Switch
+              label={t('providers.security.noEncryption')}
               checked={config.security.plaintextAllowed}
               onChange={(v) => void patch({ allowPlaintextSecrets: v })}
             />
@@ -81,8 +82,9 @@ export function ProvidersSection(): React.JSX.Element {
         </div>
         <details className="form-advanced model-options">
           <summary className="form-advanced__summary">{t('models.options')}</summary>
-          <Row label={t('models.reasoningLevel')}>
+          <Row label={t('models.reasoningLevel')} htmlFor="reasoning-level">
             <select
+              id="reasoning-level"
               className="at-select"
               style={{ width: 140 }}
               value={config.reasoningLevel}
@@ -96,10 +98,11 @@ export function ProvidersSection(): React.JSX.Element {
             </select>
           </Row>
           <Row label={t('models.showReasoning')}>
-            <Switch checked={config.showReasoning} onChange={() => void patch((latest) => ({ showReasoning: !latest.showReasoning }))} />
+            <Switch label={t('models.showReasoning')} checked={config.showReasoning} onChange={() => void patch((latest) => ({ showReasoning: !latest.showReasoning }))} />
           </Row>
-          <Row label={t('models.maxTokens')}>
+          <Row label={t('models.maxTokens')} htmlFor="max-tokens">
             <NumberField
+              id="max-tokens"
               value={config.maxTokens}
               min={64}
               max={32768}
@@ -107,8 +110,9 @@ export function ProvidersSection(): React.JSX.Element {
               onCommit={(v) => patch({ maxTokens: v })}
             />
           </Row>
-          <Row label={t('models.temperature')}>
+          <Row label={t('models.temperature')} htmlFor="temperature">
             <Field
+              id="temperature"
               width={110}
               placeholder={t('common.default')}
               value={config.temperature == null ? '' : String(config.temperature)}
@@ -120,8 +124,9 @@ export function ProvidersSection(): React.JSX.Element {
               }}
             />
           </Row>
-          <Row label={t('models.timeout')}>
+          <Row label={t('models.timeout')} htmlFor="request-timeout">
             <NumberField
+              id="request-timeout"
               value={config.requestTimeoutSec}
               min={5}
               max={600}
@@ -320,16 +325,17 @@ function ProviderForm({ provider, formModel }: {
     <div className="form-grid">
       <div className="provider-identity">
         <div>
-          <label className="form-field__label">{t('providers.name')}</label>
-          <Field value={provider.name} onCommit={(v) => {
+          <label htmlFor="provider-name" className="form-field__label">{t('providers.name')}</label>
+          <Field id="provider-name" value={provider.name} onCommit={(v) => {
             const name = v.trim()
             return name && name !== provider.name ? update({ name }) : false
           }} />
         </div>
 
         <div>
-          <label className="form-field__label">{t('providers.kind')}</label>
+          <label htmlFor="provider-kind" className="form-field__label">{t('providers.kind')}</label>
           <select
+            id="provider-kind"
             className="at-select"
             value={provider.kind}
             onChange={(e) => update({ kind: e.target.value as ProviderKind })}
@@ -341,8 +347,9 @@ function ProviderForm({ provider, formModel }: {
       </div>
 
       <div>
-        <label className="form-field__label">{t('providers.baseUrl')}</label>
+        <label htmlFor="provider-url" className="form-field__label">{t('providers.baseUrl')}</label>
         <Field
+          id="provider-url"
           value={provider.baseUrl}
           placeholder="https://api.example.com/v1"
           onCommit={(v) => update({ baseUrl: v.trim() })}
@@ -448,8 +455,9 @@ function ProviderForm({ provider, formModel }: {
         <summary className="form-advanced__summary">{t('providers.advanced')}</summary>
         <div className="form-advanced__body">
           <div>
-            <label className="form-field__label">{t('providers.reasoningStyle')}</label>
+            <label htmlFor="reasoning-style" className="form-field__label">{t('providers.reasoningStyle')}</label>
             <select
+              id="reasoning-style"
               className="at-select"
               value={provider.reasoningStyle}
               onChange={(e) => update({ reasoningStyle: e.target.value as ReasoningStyle })}
@@ -464,8 +472,9 @@ function ProviderForm({ provider, formModel }: {
           </div>
 
           <div>
-            <label className="form-field__label">{t('providers.headers')}</label>
+            <label htmlFor="provider-headers" className="form-field__label">{t('providers.headers')}</label>
             <Field
+              id="provider-headers"
               multiline
               mono
               rows={3}
