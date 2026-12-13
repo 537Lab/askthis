@@ -245,6 +245,14 @@ function PopupCard(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  const syncFollow = (): void => {
+    const el = bodyRef.current
+    if (!el) return
+    // scrollTop can be fractional while the two height values are rounded.
+    followingRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 1
+    setShowLatest(!followingRef.current)
+  }
+
   const submit = (): void => {
     const text = draft.trim()
     if (!text || composingRef.current || ['waiting', 'streaming'].includes(usePopupStore.getState().status)) return
@@ -306,13 +314,12 @@ function PopupCard(): React.JSX.Element {
         ) : null}
 
         <div className="body" ref={bodyRef} hidden={!hasTurns && !store.needsPermission}
-          onScroll={() => {
-            const el = bodyRef.current
-            if (!el) return
-            // scrollTop can be fractional while the two height values are rounded.
-            const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 1
-            followingRef.current = atBottom
-            setShowLatest(!atBottom)
+          onScroll={syncFollow}
+          onClick={(event) => {
+            // Opening a disclosure is a request to read here, even before a scroll event.
+            if (!(event.target as Element).closest('.turn__q-toggle, .reason summary')) return
+            followingRef.current = false
+            requestAnimationFrame(syncFollow)
           }}>
           {store.needsPermission ? <PermissionCard /> : null}
           {store.truncated && hasTurns ? <div className="turn__note turn__note--truncated">{t('popup.truncated')}</div> : null}
@@ -532,7 +539,7 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
         <div className="turn__q-wrap">
           <div className={`turn__q-text${isLongSource && !sourceExpanded ? ' turn__q-text--clamped' : ''}`}>{q}</div>
           {isLongSource ? (
-            <button type="button" className="turn__q-toggle" onClick={() => setSourceExpanded((v) => !v)}>
+            <button type="button" className="turn__q-toggle" aria-expanded={sourceExpanded} onClick={() => setSourceExpanded((v) => !v)}>
               {sourceExpanded ? t('popup.collapseSource') : t('popup.expandSource')}
             </button>
           ) : null}
