@@ -33,7 +33,7 @@ export function PromptsSection(): React.JSX.Element {
     const id = `p-${Math.random().toString(36).slice(2, 8)}`
     await patch((latest) => {
       const original = latest.prompts.find((p) => p.id === editing.id)!
-      const copy = { ...original, id, name: `${original.name} (copy)`, builtin: false }
+      const copy = { ...original, id, name: `${original.name} ${t('prompts.copySuffix')}`, builtin: false }
       return { prompts: [...latest.prompts, copy] }
     })
     setEditingId(id)
@@ -95,8 +95,6 @@ export function PromptsSection(): React.JSX.Element {
               <Field value={editing.name} onCommit={(v) => update({ name: v.trim() || editing.name })} />
             </div>
 
-            <hr className="form-sep" />
-
             <div>
               <label className="form-field__label">{t('prompts.system')}</label>
               <Field
@@ -118,9 +116,8 @@ export function PromptsSection(): React.JSX.Element {
                 placeholder="{{text}}"
                 onCommit={(v) => update({ template: v })}
               />
+              <div className="form-hint">{t('prompts.template.desc')}</div>
             </div>
-
-            <hr className="form-sep" />
 
             <div className="form-actions">
               {isActive ? null : (

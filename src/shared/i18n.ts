@@ -188,6 +188,7 @@ const zh: Record<string, string> = {
     '此系统不支持安全密钥存储（系统钥匙串不可用），API 密钥将仅保存在内存中，重启后需重新输入。如确需保存到磁盘，可允许明文存储（不推荐）：',
 
   /* models & request */
+  'models.options': '推理与生成设置',
   'models.reasoningLevel': '推理强度',
   'models.reasoningLevel.desc': '模型思考的深度：越高越慢但更细致（对支持的模型生效）',
   'level.off': '关闭',
@@ -210,8 +211,9 @@ const zh: Record<string, string> = {
   'prompts.section.list': '提示词列表',
   'prompts.system': '系统提示词',
   'prompts.template': '提问模板',
-  'prompts.template.desc': '用 {{text}} 代表捕获的文本；不含占位符时直接发送原文',
-  'prompts.duplicate': '复制',
+  'prompts.template.desc': '用 {{text}} 插入原文。省略它时，模板不会生效。',
+  'prompts.duplicate': '创建副本',
+  'prompts.copySuffix': '副本',
   'prompts.delete': '删除',
   'prompts.delete.confirm': '确定删除「{name}」？',
   'prompts.builtin': '内置',
@@ -486,6 +488,7 @@ const en: Record<string, string> = {
   'providers.security.noEncryption':
     'Secure key storage is unavailable on this system. API keys will be kept in memory only (re-enter after restart). To persist them anyway (not recommended), allow plaintext storage:',
 
+  'models.options': 'Reasoning and generation',
   'models.reasoningLevel': 'Reasoning level',
   'models.reasoningLevel.desc': 'How deeply the model thinks — higher is slower but more thorough (on supported models)',
   'level.off': 'Off',
@@ -507,8 +510,9 @@ const en: Record<string, string> = {
   'prompts.section.list': 'Prompts',
   'prompts.system': 'System prompt',
   'prompts.template': 'Prompt template',
-  'prompts.template.desc': '{{text}} is replaced with the captured text; if absent, the raw text is sent',
+  'prompts.template.desc': 'Without {{text}}, the template is ignored.',
   'prompts.duplicate': 'Duplicate',
+  'prompts.copySuffix': '(copy)',
   'prompts.delete': 'Delete',
   'prompts.delete.confirm': 'Delete "{name}"?',
   'prompts.builtin': 'Built-in',

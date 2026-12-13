@@ -76,54 +76,57 @@ export function ProvidersSection(): React.JSX.Element {
             )}
           </select>
         </div>
-        <Row label={t('models.reasoningLevel')}>
-          <select
-            className="at-select"
-            style={{ width: 140 }}
-            value={config.reasoningLevel}
-            onChange={(e) => void patch({ reasoningLevel: e.target.value })}
-          >
-            {(['off', 'low', 'medium', 'high', 'max'] as const).map((lv) => (
-              <option key={lv} value={lv}>
-                {t(`level.${lv}`)}
-              </option>
-            ))}
-          </select>
-        </Row>
-        <Row label={t('models.showReasoning')}>
-          <Switch checked={config.showReasoning} onChange={() => void patch((latest) => ({ showReasoning: !latest.showReasoning }))} />
-        </Row>
-        <Row label={t('models.maxTokens')}>
-          <NumberField
-            value={config.maxTokens}
-            min={64}
-            max={32768}
-            suffix="tokens"
-            onCommit={(v) => patch({ maxTokens: v })}
-          />
-        </Row>
-        <Row label={t('models.temperature')}>
-          <Field
-            width={110}
-            placeholder={t('common.default')}
-            value={config.temperature == null ? '' : String(config.temperature)}
-            onCommit={(v) => {
-              const s = v.trim()
-              if (!s) return patch({ temperature: null })
-              const n = Number.parseFloat(s)
-              if (Number.isFinite(n) && n >= 0 && n <= 2) return patch({ temperature: n })
-            }}
-          />
-        </Row>
-        <Row label={t('models.timeout')}>
-          <NumberField
-            value={config.requestTimeoutSec}
-            min={5}
-            max={600}
-            suffix={t('models.timeout.desc')}
-            onCommit={(v) => patch({ requestTimeoutSec: v })}
-          />
-        </Row>
+        <details className="form-advanced model-options">
+          <summary className="form-advanced__summary">{t('models.options')}</summary>
+          <Row label={t('models.reasoningLevel')}>
+            <select
+              className="at-select"
+              style={{ width: 140 }}
+              value={config.reasoningLevel}
+              onChange={(e) => void patch({ reasoningLevel: e.target.value })}
+            >
+              {(['off', 'low', 'medium', 'high', 'max'] as const).map((lv) => (
+                <option key={lv} value={lv}>
+                  {t(`level.${lv}`)}
+                </option>
+              ))}
+            </select>
+          </Row>
+          <Row label={t('models.showReasoning')}>
+            <Switch checked={config.showReasoning} onChange={() => void patch((latest) => ({ showReasoning: !latest.showReasoning }))} />
+          </Row>
+          <Row label={t('models.maxTokens')}>
+            <NumberField
+              value={config.maxTokens}
+              min={64}
+              max={32768}
+              suffix="tokens"
+              onCommit={(v) => patch({ maxTokens: v })}
+            />
+          </Row>
+          <Row label={t('models.temperature')}>
+            <Field
+              width={110}
+              placeholder={t('common.default')}
+              value={config.temperature == null ? '' : String(config.temperature)}
+              onCommit={(v) => {
+                const s = v.trim()
+                if (!s) return patch({ temperature: null })
+                const n = Number.parseFloat(s)
+                if (Number.isFinite(n) && n >= 0 && n <= 2) return patch({ temperature: n })
+              }}
+            />
+          </Row>
+          <Row label={t('models.timeout')}>
+            <NumberField
+              value={config.requestTimeoutSec}
+              min={5}
+              max={600}
+              suffix={t('models.timeout.desc')}
+              onCommit={(v) => patch({ requestTimeoutSec: v })}
+            />
+          </Row>
+        </details>
       </Section>
 
       <Section title={t('providers.section.services')}>
@@ -213,6 +216,8 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
       providers: latest.providers.map((p) => (p.id === provider.id ? { ...p, ...(typeof partial === 'function' ? partial(p) : partial) } : p))
     }))
 
+  const activate = (modelId: string) => patch({ activeProviderId: provider.id, activeModelId: modelId })
+
   const saveKey = async (): Promise<void> => {
     const k = keyInput.trim()
     if (!k) return
@@ -293,21 +298,23 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
 
   return (
     <div className="form-grid">
-      <div>
-        <label className="form-field__label">{t('providers.name')}</label>
-        <Field value={provider.name} onCommit={(v) => update({ name: v.trim() || provider.name })} />
-      </div>
+      <div className="provider-identity">
+        <div>
+          <label className="form-field__label">{t('providers.name')}</label>
+          <Field value={provider.name} onCommit={(v) => update({ name: v.trim() || provider.name })} />
+        </div>
 
-      <div>
-        <label className="form-field__label">{t('providers.kind')}</label>
-        <select
-          className="at-select"
-          value={provider.kind}
-          onChange={(e) => update({ kind: e.target.value as ProviderKind })}
-        >
-          <option value="openai-compatible">{t('providers.kind.openai')}</option>
-          <option value="anthropic">{t('providers.kind.anthropic')}</option>
-        </select>
+        <div>
+          <label className="form-field__label">{t('providers.kind')}</label>
+          <select
+            className="at-select"
+            value={provider.kind}
+            onChange={(e) => update({ kind: e.target.value as ProviderKind })}
+          >
+            <option value="openai-compatible">{t('providers.kind.openai')}</option>
+            <option value="anthropic">{t('providers.kind.anthropic')}</option>
+          </select>
+        </div>
       </div>
 
       <div>
@@ -320,10 +327,18 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
       </div>
 
       <div>
-        <label className="form-field__label">{t('providers.apiKey')}</label>
+        <div className="form-actions" style={{ justifyContent: 'space-between', marginBottom: 5 }}>
+          <label className="form-field__label" htmlFor="api-key" style={{ margin: 0 }}>{t('providers.apiKey')}</label>
+          {preset?.docsUrl ? (
+            <Button size="sm" variant="ghost" onClick={() => window.api.app.openExternal(preset.docsUrl!)}>
+              <ExternalIcon size={11} /> {t('providers.docs')}
+            </Button>
+          ) : null}
+        </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <input
             className="at-input"
+            id="api-key"
             type={showKey ? 'text' : 'password'}
             value={keyInput}
             placeholder={
@@ -359,9 +374,14 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
           {t('providers.test')}
         </Button>
         {unsavedKey ? <span className="at-hint">{t('providers.apiKey.saveFirst')}</span> : testNote ? (
-          <span className={`at-hint ${testNote.ok ? 'at-hint--ok' : 'at-hint--err'}`}>
-            {testNote.text}
+          <span role="status" className={`at-hint ${testNote.ok ? 'at-hint--ok' : 'at-hint--err'}`}>
+            {model && `${model} · `}{testNote.text}
           </span>
+        ) : null}
+        {!unsavedKey && testNote?.ok && model && config.activeProviderId !== provider.id ? (
+          <Button size="sm" variant="primary" onClick={() => void activate(model)}>
+            {t('providers.models.use')}
+          </Button>
         ) : null}
       </div>
 
@@ -389,7 +409,7 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
           isActiveProvider={config.activeProviderId === provider.id}
           activeModelId={config.activeModelId}
           onChange={(change) => update((p) => ({ models: change(p.models) }))}
-          onActivateModel={(modelId) => void patch({ activeProviderId: provider.id, activeModelId: modelId })}
+          onActivateModel={activate}
         />
         {!unsavedKey && modelsNote ? (
           <div className={`form-hint ${modelsNote.ok ? 'at-hint--ok' : 'at-hint--err'}`}>
@@ -435,11 +455,6 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
       <hr className="form-sep" />
 
       <div className="form-actions">
-        {preset?.docsUrl ? (
-          <Button size="sm" onClick={() => window.api.app.openExternal(preset.docsUrl!)}>
-            <ExternalIcon size={11} /> {t('providers.docs')}
-          </Button>
-        ) : null}
         <span style={{ flex: 1 }} />
         <ConfirmButton
           label={t('providers.delete')}
