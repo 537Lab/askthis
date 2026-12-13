@@ -150,12 +150,14 @@ function updateChildren(live: Element, next: Element): void {
  */
 export function Markdown({
   text,
+  streaming,
   className,
   onCopyCode,
   copyLabel = '复制代码',
   copiedLabel = '已复制'
 }: {
   text: string
+  streaming?: boolean
   className?: string
   onCopyCode?: (code: string) => void | Promise<void>
   copyLabel?: string
@@ -176,6 +178,15 @@ export function Markdown({
 
     const next = document.createElement('div')
     next.innerHTML = html
+    // Until a [label](url) closes, marked turns the URL into a bare link.
+    // Collapse just that trailing destination to avoid a multi-line jump.
+    if (streaming && /(?<!\\)\[[^\[\]\n]+\]\(https?:\/\/\S*(?: +"[^"\n]*"?)?$/i.test(text)) {
+      const links = next.querySelectorAll('a')
+      const last = links[links.length - 1]
+      if (last?.previousSibling?.textContent?.endsWith('](') && (last.nextSibling || text.endsWith(last.textContent))) {
+        last.replaceWith('…')
+      }
+    }
     updateChildren(root, next)
     renderMath(root)
 
@@ -245,7 +256,7 @@ export function Markdown({
       bar.append(langSpan, btn, errorLabel)
       pre.prepend(bar)
     }
-  }, [html, copyLabel, copiedLabel])
+  }, [html, text, streaming, copyLabel, copiedLabel])
 
   useLayoutEffect(() => () => {
     for (const dispose of toolbars.current.values()) dispose()
