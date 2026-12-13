@@ -47,6 +47,19 @@ app.whenReady().then(async () => {
   ipcMain.handle('popup:copy', (_, value) => { copies.push(value) })
   await evaluate("document.querySelectorAll('.at-code-copy').forEach(b => b.click())")
   assert.deepEqual(copies, ['const delay = 150;', 'plain'])
+  const sentence = 'Half is $\\frac{1}{2}$.'
+  await append('\n\n' + sentence)
+  const copySelection = (selector) => evaluate(`{
+    const node = document.querySelector('${selector}')
+    getSelection().selectAllChildren(node)
+    const data = new DataTransfer()
+    const native = node.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }))
+    ;[native, data.getData('text/plain'), data.getData('text/html').includes('<math')]
+  }`)
+  assert.deepEqual(await copySelection('p:last-child'), [false, sentence, true])
+  assert.deepEqual(await copySelection('mn'), [true, '', false])
+  assert.equal(await evaluate('String(getSelection())'), '1')
+
   const url = 'https://example.org/docs/getting-started-with-structured-output/intro/FAQ_(zh_Hans)'
   await append('\n\n' + url + '\n\nSee [guide](' + url)
   assert.equal(await evaluate("document.querySelectorAll('a').length"), 1)
@@ -58,7 +71,7 @@ app.whenReady().then(async () => {
   page.send('query:event', { type: 'aborted', requestId: 'test' })
   await painted()
   assert.equal(await evaluate("document.querySelector('p:last-child').innerText"), 'See [notes](' + url)
-  console.log('PASS streaming table, selection, formatting, code copy and split links')
+  console.log('PASS streaming table, selection, formatting, code copy, TeX copy and split links')
   app.exit(0)
 }).catch(error => {
   console.error(error)

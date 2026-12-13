@@ -144,6 +144,37 @@ function updateChildren(live: Element, next: Element): void {
   while (live.childNodes.length > children.length) live.lastChild!.remove()
 }
 
+// MathML's plain text flattens fractions and powers. Keep rich text intact
+// and substitute the original TeX only for whole formulas in the selection.
+function copyMath(event: React.ClipboardEvent<HTMLDivElement>): void {
+  const selection = window.getSelection()
+  if (!selection || selection.isCollapsed) return
+  const original = selection.getRangeAt(0)
+  if (!event.currentTarget.contains(original.commonAncestorContainer)) return
+  const range = original.cloneRange()
+  const selector = '.math-inline, .math-block'
+  const formulaAt = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest(selector)
+  const start = formulaAt(range.startContainer), end = formulaAt(range.endContainer)
+  if (start) range.setStartBefore(start)
+  if (end) range.setEndAfter(end)
+  if ((start || end) && range.toString() !== original.toString()) return
+
+  const scope = range.commonAncestorContainer
+  if (!(scope instanceof HTMLElement)) return
+  const copy = scope.cloneNode() as HTMLElement
+  copy.append(range.cloneContents())
+  const formulas = copy.querySelectorAll<HTMLElement>(selector)
+  // Leave code, table rows and lists to the browser's native serialization.
+  if (!formulas.length || copy.querySelector('pre, td, th, li')) return
+  const inline = copy.matches('strong, em, del, a, h1, h2, h3, h4, h5, h6')
+  event.clipboardData.setData('text/html', inline ? copy.outerHTML : copy.innerHTML)
+  for (const node of formulas) node.replaceWith(node.title)
+  for (const br of copy.querySelectorAll('br')) br.replaceWith('\n')
+  for (const p of copy.querySelectorAll('p + p')) p.before('\n')
+  event.clipboardData.setData('text/plain', copy.textContent)
+  event.preventDefault()
+}
+
 /**
  * Renders model output as sanitized markdown.
  * Kept intentionally strict: no images, no raw HTML, no scripts.
@@ -263,7 +294,7 @@ export function Markdown({
     toolbars.current.clear()
   }, [copyLabel, copiedLabel])
 
-  return <div ref={containerRef} className={`at-markdown ${className ?? ''}`} />
+  return <div ref={containerRef} onCopy={copyMath} className={`at-markdown ${className ?? ''}`} />
 }
 
 function escapeHtml(s: string): string {
