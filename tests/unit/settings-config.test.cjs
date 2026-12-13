@@ -268,6 +268,22 @@ test('empty model search explains no matches and adding a model reveals the adde
   assert.ok(find(render(), el => el.props?.className === 'prov-models__id' && el.props.children === 'new-model'))
 })
 
+test('adding a model scrolls its row into view once without activating it', async () => {
+  const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx')
+  const editor = named(form(h).tree, 'ModelsEditor')
+  h.slots.length = 0
+  h.slots.push('new-model', '')
+  const render = () => h.render(editor.type, { ...editor.props, provider: h.store.getState().config.providers[0] })
+  named(render(), 'Button', el => el.props.children === 'providers.models.add').props.onClick()
+  await flush()
+  const row = () => find(render(), el => el.key === 'new-model')
+  const scrolls = []
+  row().props.ref({ scrollIntoView: ({ block }) => scrolls.push(block) })
+  assert.deepEqual(scrolls, ['nearest'])
+  assert.equal(row().props.ref, undefined)
+  assert.equal(h.store.getState().config.activeModelId, 'm')
+})
+
 test('IME confirmation leaves key input untouched until a normal Enter', async () => {
   const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx')
   const { element } = form(h)

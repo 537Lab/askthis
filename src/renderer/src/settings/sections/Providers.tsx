@@ -487,6 +487,13 @@ function ModelsEditor({
   const t = useT()
   const [draft, setDraft] = useState('')
   const [filter, setFilter] = useState('')
+  const [revealId, setRevealId] = useState('')
+
+  const reveal = (row: HTMLDivElement | null): void => {
+    if (!row) return
+    row.scrollIntoView({ block: 'nearest' })
+    setRevealId('')
+  }
 
   const visibleModels = useMemo(() => {
     const q = filter.trim().toLowerCase()
@@ -497,6 +504,7 @@ function ModelsEditor({
   const add = (): void => {
     const id = draft.trim()
     if (!id) return
+    setRevealId(id)
     if (filter.trim()) setFilter(id)
     if (provider.models.some((m) => m.id === id)) {
       setDraft('')
@@ -531,7 +539,7 @@ function ModelsEditor({
             {visibleModels.map((m) => {
               const isCurrent = isActiveProvider && activeModelId === m.id
               return (
-                <div key={m.id} className="prov-models__row">
+                <div key={m.id} className="prov-models__row" ref={m.id === revealId ? reveal : undefined}>
                   <span className="prov-models__id" title={m.id}>{m.id}</span>
                   {isCurrent ? (
                     <span className="at-badge at-badge--accent">{t('prompts.inUse')}</span>
