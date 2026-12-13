@@ -321,7 +321,10 @@ function ProviderForm({ provider, formModel }: {
       <div className="provider-identity">
         <div>
           <label className="form-field__label">{t('providers.name')}</label>
-          <Field value={provider.name} onCommit={(v) => update({ name: v.trim() || provider.name })} />
+          <Field value={provider.name} onCommit={(v) => {
+            const name = v.trim()
+            return name && name !== provider.name ? update({ name }) : false
+          }} />
         </div>
 
         <div>

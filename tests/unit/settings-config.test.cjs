@@ -242,7 +242,10 @@ test('temperature saves zero, decimals and the default, rejecting partial or out
 
 test('rapid provider field commits retain both edits', async () => {
   const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx'), { tree } = form(h)
-  named(tree, 'Field', (el) => el.props.value === 'P').props.onCommit('Renamed')
+  const name = named(tree, 'Field', (el) => el.props.value === 'P').props
+  assert.equal(name.onCommit('   '), false)
+  assert.equal(name.onCommit(' P '), false)
+  name.onCommit(' Renamed ')
   named(tree, 'Field', (el) => el.props.value === 'http://localhost:1234/v1').props.onCommit('http://localhost:5555/v1')
   await flush()
   const p = h.store.getState().config.providers[0]
@@ -318,12 +321,26 @@ test('rejected provider operations clear busy flags and display errors', async (
 
 test('rapid prompt field commits retain both edits', async () => {
   const h = componentHarness('src/renderer/src/settings/sections/Prompts.tsx'), tree = h.render(h.module.PromptsSection)
-  named(tree, 'Field', (el) => el.props.value === 'Q').props.onCommit('Renamed')
+  const name = named(tree, 'Field', (el) => el.props.value === 'Q').props
+  assert.equal(name.onCommit('   '), false)
+  assert.equal(name.onCommit(' Q '), false)
+  name.onCommit(' Renamed ')
   named(tree, 'Field', (el) => el.props.rows === 9).props.onCommit('new system')
   await flush()
   const prompt = h.store.getState().config.prompts[0]
   assert.equal(prompt.name, 'Renamed')
   assert.equal(prompt.system, 'new system')
+})
+
+test('prompt fields return failed saves so the draft can revert', async () => {
+  const h = componentHarness('src/renderer/src/settings/sections/Prompts.tsx', {
+    patch: async () => { throw new Error('disk full') }
+  })
+  const tree = h.render(h.module.PromptsSection)
+  for (const rows of [undefined, 9, 3]) {
+    const field = named(tree, 'Field', (el) => el.props.rows === rows)
+    await assert.rejects(field.props.onCommit('Changed'), /disk full/)
+  }
 })
 
 test('model edits merge against current models and capture checkbox values immediately', async () => {

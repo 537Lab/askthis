@@ -13,9 +13,8 @@ export function PromptsSection(): React.JSX.Element {
   const editing = config.prompts.find((p) => p.id === editingId) ?? config.prompts[0]
   if (!editing) return <></>
 
-  const update = (partial: Partial<PromptPreset>): void => {
-    void patch((latest) => ({ prompts: latest.prompts.map((p) => (p.id === editing.id ? { ...p, ...partial } : p)) }))
-  }
+  const update = (partial: Partial<PromptPreset>) =>
+    patch((latest) => ({ prompts: latest.prompts.map((p) => (p.id === editing.id ? { ...p, ...partial } : p)) }))
 
   const builtinVersion = BUILTIN_PROMPTS.find((b) => b.id === editing.id)
   const modified =
@@ -92,7 +91,10 @@ export function PromptsSection(): React.JSX.Element {
           <div className="form-grid">
             <div>
               <label className="form-field__label">{t('prompts.nameField')}</label>
-              <Field value={editing.name} onCommit={(v) => update({ name: v.trim() || editing.name })} />
+              <Field value={editing.name} onCommit={(v) => {
+                const name = v.trim()
+                return name && name !== editing.name ? update({ name }) : false
+              }} />
             </div>
 
             <div>
