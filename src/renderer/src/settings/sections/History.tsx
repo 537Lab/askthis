@@ -83,7 +83,6 @@ export function HistorySection(): React.JSX.Element {
 
   // Highlight the rendered text without changing Markdown, selection or keyboard focus.
   useLayoutEffect(() => {
-    activeItem.current?.scrollIntoView({ block: 'nearest' })
     const turns = turnsRef.current
     if (!turns || !q) return
     const pattern = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
@@ -113,14 +112,22 @@ export function HistorySection(): React.JSX.Element {
       }
     }
     if (!matches.length) return
-    const rect = matches[0].getBoundingClientRect()
+    CSS.highlights.set('history-match', new Highlight(...matches))
+    return () => { CSS.highlights.delete('history-match') }
+  }, [q, selected])
+
+  // Background updates refresh highlights without taking over the reading position.
+  useLayoutEffect(() => {
+    activeItem.current?.scrollIntoView({ block: 'nearest' })
+    const turns = turnsRef.current
+    const first = CSS.highlights.get('history-match')?.values().next().value
+    if (!turns || !(first instanceof Range)) return
+    const rect = first.getBoundingClientRect()
     const view = turns.getBoundingClientRect()
     if (rect.top < view.top || rect.bottom > view.bottom) {
       turns.scrollTop += rect.top - view.top - view.height / 3
     }
-    CSS.highlights.set('history-match', new Highlight(...matches))
-    return () => { CSS.highlights.delete('history-match') }
-  }, [q, selected])
+  }, [q, selected?.id])
 
   const exportEntries = getHistoryExportEntries(filtered, selectionMode, checkedIds)
   const allChecked = filtered.length > 0 && exportEntries.length === filtered.length
