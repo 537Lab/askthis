@@ -151,7 +151,8 @@ body.is-mac .sidebar {
 }
 
 .active-model-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
   gap: 10px;
   padding: 12px 14px;
 }
@@ -344,9 +345,12 @@ body.is-mac .sidebar {
 .prov-models__row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 8px;
+  gap: 4px;
+  padding: 4px 6px;
   font-size: 12.5px;
+}
+.prov-models__row .at-btn {
+  padding-inline: 5px;
 }
 .prov-models__row + .prov-models__row {
   border-top: 1px solid var(--border);
@@ -356,9 +360,9 @@ body.is-mac .sidebar {
   min-width: 0;
   font-family: var(--font-mono);
   font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .prov-models__check {
   display: flex;
