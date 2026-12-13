@@ -166,11 +166,11 @@ function copyMath(event: React.ClipboardEvent<HTMLDivElement>): void {
   const formulas = copy.querySelectorAll<HTMLElement>(selector)
   // Leave code, table rows and lists to the browser's native serialization.
   if (!formulas.length || copy.querySelector('pre, td, th, li')) return
-  const inline = copy.matches('strong, em, del, a, h1, h2, h3, h4, h5, h6')
-  event.clipboardData.setData('text/html', inline ? copy.outerHTML : copy.innerHTML)
+  const keepWrapper = copy.matches('strong, em, del, a, blockquote, h1, h2, h3, h4, h5, h6')
+  event.clipboardData.setData('text/html', keepWrapper ? copy.outerHTML : copy.innerHTML)
   for (const node of formulas) node.replaceWith(node.title)
   for (const br of copy.querySelectorAll('br')) br.replaceWith('\n')
-  for (const p of copy.querySelectorAll('p + p')) p.before('\n')
+  for (const block of copy.querySelectorAll('p + :is(p, h1, h2, h3, h4, h5, h6)')) block.before('\n')
   event.clipboardData.setData('text/plain', copy.textContent)
   event.preventDefault()
 }

@@ -51,14 +51,20 @@ app.whenReady().then(async () => {
   await append('\n\n' + sentence)
   const copySelection = (selector) => evaluate(`{
     const node = document.querySelector('${selector}')
-    getSelection().selectAllChildren(node)
+    if (node.matches('blockquote')) {
+      getSelection().setBaseAndExtent(node.firstElementChild, 0, node.lastElementChild, node.lastElementChild.childNodes.length)
+    } else getSelection().selectAllChildren(node)
     const data = new DataTransfer()
     const native = node.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true }))
-    ;[native, data.getData('text/plain'), data.getData('text/html').includes('<math')]
+    const html = data.getData('text/html')
+    ;[native, data.getData('text/plain'), html.includes('<math'), html.includes('<blockquote>')]
   }`)
-  assert.deepEqual(await copySelection('p:last-child'), [false, sentence, true])
-  assert.deepEqual(await copySelection('mn'), [true, '', false])
+  assert.deepEqual(await copySelection('p:last-child'), [false, sentence, true, false])
+  assert.deepEqual(await copySelection('mn'), [true, '', false, false])
   assert.equal(await evaluate('String(getSelection())'), '1')
+
+  await append('\n\n> See $x^2$.\n>\n> ## Result')
+  assert.deepEqual(await copySelection('blockquote'), [false, 'See $x^2$.\n\nResult', true, true])
 
   const url = 'https://example.org/docs/getting-started-with-structured-output/intro/FAQ_(zh_Hans)'
   await append('\n\n' + url + '\n\nSee [guide](' + url)
