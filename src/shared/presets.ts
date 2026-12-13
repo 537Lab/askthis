@@ -1,5 +1,7 @@
 import type { ProviderPreset } from './types'
 
+export const LOCAL_PROVIDER_URL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i
+
 /**
  * Built-in provider presets, verified against official docs on 2026-10-09.
  * Model lists are curated starting points — users can fetch the live list

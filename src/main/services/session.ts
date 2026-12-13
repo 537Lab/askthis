@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { LOCAL_PROVIDER_URL } from '@shared/presets'
 import type { CaptureSource, ChatMessage, HistoryEntry, HistoryTurn, QueryEvent } from '@shared/types'
 import type { ConfigStore } from '../store'
 import type { HistoryStore } from './history'
@@ -226,8 +227,7 @@ export class QuerySession {
       return
     }
     const apiKey = this.deps.store.getApiKey(provider.id)
-    const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i.test(provider.baseUrl)
-    if (!apiKey && !isLocal) {
+    if (!apiKey && !LOCAL_PROVIDER_URL.test(provider.baseUrl)) {
       fail('NO_API_KEY')
       return
     }

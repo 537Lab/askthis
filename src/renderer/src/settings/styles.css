@@ -226,15 +226,18 @@ body.is-mac .sidebar {
   overflow-wrap: anywhere;
 }
 
-.dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--border-2);
+.prov-list__item {
+  display: block;
 }
-.dot--ok {
-  background: var(--success);
+.prov-list__status {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-2);
+}
+.prov-list__status strong {
+  color: var(--accent);
 }
 
 .prov-list__add {

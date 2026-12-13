@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { LOCAL_PROVIDER_URL } from '@shared/presets'
 import type { UiLocale } from '@shared/i18n'
 import { resolveLocale } from '@shared/i18n'
 import { LocaleProvider, useT } from '../shared/ui'
@@ -53,7 +54,7 @@ export function App(): React.JSX.Element {
     if (!initializedTab.current) {
       initializedTab.current = true
       const hasUsable = config.providers.some(
-        (p) => p.hasKey || /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i.test(p.baseUrl)
+        (p) => p.hasKey || LOCAL_PROVIDER_URL.test(p.baseUrl)
       )
       if (!hasUsable) setTab('providers')
     }

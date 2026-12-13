@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ModelInfo, ProviderConfig, ProviderKind, ProviderPreset, PublicConfig, PublicProvider, ReasoningStyle } from '@shared/types'
-import { PROVIDER_PRESETS, providerFromPreset } from '@shared/presets'
+import { LOCAL_PROVIDER_URL, PROVIDER_PRESETS, providerFromPreset } from '@shared/presets'
 import { useT, Section, Row, Button, ConfirmButton, Field, NumberField, Switch, IconButton, Spinner } from '../../shared/ui'
-import { TrashIcon, RefreshIcon, ExternalIcon, CheckIcon, EyeIcon, EyeOffIcon, SearchIcon } from '../../shared/icons'
+import { TrashIcon, RefreshIcon, ExternalIcon, EyeIcon, EyeOffIcon, SearchIcon } from '../../shared/icons'
 import { useSettingsStore } from '../store'
 
 /* ============================== main section ============================== */
@@ -138,9 +138,11 @@ export function ProvidersSection(): React.JSX.Element {
                 className={`prov-list__item${p.id === editing?.id ? ' prov-list__item--active' : ''}`}
                 onClick={() => setEditingId(p.id)}
               >
-                <span className={`dot${p.hasKey ? ' dot--ok' : ''}`} />
                 <span className="prov-list__name">{p.name}</span>
-                {p.id === config.activeProviderId ? <CheckIcon size={13} /> : null}
+                <span className="prov-list__status">
+                  {p.id === config.activeProviderId && <strong>{t('providers.section.active')} · </strong>}
+                  {p.hasKey ? t('providers.keySaved') : LOCAL_PROVIDER_URL.test(p.baseUrl) ? t('providers.keyOptional') : t('providers.keyRequired')}
+                </span>
               </button>
             ))}
             <button className="prov-list__add" onClick={() => setAdding(true)}>
@@ -344,7 +346,7 @@ function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Ele
             placeholder={
               provider.hasKey
                 ? t('providers.apiKey.saved', { hint: provider.keyHint })
-                : t('providers.apiKey.placeholder')
+                : LOCAL_PROVIDER_URL.test(provider.baseUrl) ? t('providers.keyOptional') : t('providers.apiKey.placeholder')
             }
             onChange={(e) => setKeyInput(e.target.value)}
             onKeyDown={(e) => {

@@ -1,9 +1,9 @@
+import { LOCAL_PROVIDER_URL } from '@shared/presets'
+
 export interface ClassifiedAIError {
   code: string
   retryable: boolean
 }
-
-const LOCAL_HOST_RE = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i
 
 /**
  * 将 HTTP 状态码与底层网络报错归类为面向用户的结构化错误码与重试策略
@@ -44,7 +44,7 @@ export function classifyAIError(
   }
 
   const msg = rawMessage.toLowerCase()
-  const isLocal = LOCAL_HOST_RE.test(baseUrl)
+  const isLocal = LOCAL_PROVIDER_URL.test(baseUrl)
   if (isLocal && /econnrefused|connection refused|fetch failed/.test(msg)) {
     return { code: 'LOCAL_SERVER_OFFLINE', retryable: false }
   }
