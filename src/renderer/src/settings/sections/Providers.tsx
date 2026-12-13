@@ -45,7 +45,7 @@ export function ProvidersSection(): React.JSX.Element {
               const pid = e.target.value
               const p = config.providers.find((x) => x.id === pid)
               setEditingId(pid)
-              void patch({ activeProviderId: pid, activeModelId: p?.models[0]?.id ?? '' })
+              void patch({ activeProviderId: pid, activeModelId: p?.lastModelId ?? p?.models[0]?.id ?? '' })
             }}
           >
             {config.providers.length === 0 ? (
@@ -185,7 +185,7 @@ function connection(provider: PublicProvider): string {
 function targetModel(config: PublicConfig, provider: PublicProvider): string | undefined {
   return config.activeProviderId === provider.id && config.activeModelId
     ? config.activeModelId
-    : provider.models[0]?.id
+    : provider.lastModelId ?? provider.models[0]?.id
 }
 
 function ProviderForm({ provider }: { provider: PublicProvider }): React.JSX.Element {

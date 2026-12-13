@@ -41,6 +41,7 @@ export interface ProviderConfig {
   /** Extra headers (rarely needed — some gateways require them). */
   customHeaders?: Record<string, string>
   models: ModelInfo[]
+  lastModelId?: string
   reasoningStyle: ReasoningStyle
 }
 

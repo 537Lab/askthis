@@ -308,6 +308,13 @@ test('PopupQuickSwitch enforces sender guard and strict whitelist and can trigge
   assert.deepEqual(requeries, [true])
   handler({ senderFrame: { url: 'file:///app/popup.html' } }, { requery: true })
   assert.deepEqual(requeries, [true, false])
+
+  cfg.providers[1].lastModelId = 'm2b'
+  const popup = { senderFrame: { url: 'file:///app/popup.html' } }
+  handler(popup, { providerId: 'p2' })
+  assert.equal(patched.at(-1).activeModelId, 'm2b')
+  handler(popup, { providerId: 'p2', modelId: 'm2a' })
+  assert.equal(patched.at(-1).activeModelId, 'm2a')
 })
 
 test('store change syncs theme, popup bounds, and broadcasts ConfigChanged to both windows', () => {

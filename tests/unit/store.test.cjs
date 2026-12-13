@@ -46,6 +46,20 @@ test('fresh installs default to selection-or-input, not stale clipboard fallback
   assert.equal(store.get().popupFontSize, 14)
 })
 
+test('provider model selections survive restart without reordering and expire on removal', (t) => {
+  const providers = ['a', 'b'].map(id => ({ id, baseUrl: 'http://localhost', models: [{ id: 'first' }, { id }] }))
+  const { dir, store } = tempStore(t, { providers, activeProviderId: 'a', activeModelId: 'a' })
+  store.patch({ activeProviderId: 'b', activeModelId: 'b' })
+  const reopened = new ConfigStore(dir)
+  const [first, second] = reopened.getPublic().providers
+  assert.equal(first.lastModelId, 'a')
+  assert.equal(second.lastModelId, 'b')
+  assert.deepEqual(Array.from(first.models, m => m.id), ['first', 'a'])
+  reopened.patch({ providers: [first, second].map(p => ({ ...p, models: p.models.slice(0, 1) })) })
+  assert.equal(reopened.get().providers[0].lastModelId, undefined)
+  assert.equal(reopened.get().activeModelId, 'first')
+})
+
 test('popupFontSize clamps within 12..18', (t) => {
   const { store } = tempStore(t, { version: 2, popupFontSize: 40 })
   assert.equal(store.get().popupFontSize, 18)

@@ -144,6 +144,26 @@ test('choosing the active provider opens its form, but browsing other forms does
   assert.equal(h.calls.length, 2)
 })
 
+test('testing and switching to an inactive provider use its last selected model', async () => {
+  const requests = []
+  const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx', {
+    testProvider: async (id, model) => { requests.push([id, model]); return { ok: true } }
+  })
+  const first = config().providers[0]
+  const second = { ...first, id: 'second', models: [{ id: 'a' }, { id: 'b' }], lastModelId: 'b' }
+  await h.store.getState().patch({ providers: [first, second] })
+  const section = h.render(h.module.ProvidersSection)
+  find(section, el => el.props?.className === 'prov-list__item').props.onClick()
+  const { tree } = form(h)
+  named(tree, 'Button', el => el.props.children?.[1] === 'providers.test').props.onClick()
+  await flush()
+  assert.deepEqual(requests, [['second', 'b']])
+  assert.equal(h.store.getState().config.activeProviderId, first.id)
+  find(section, el => el.props?.['aria-label'] === 'providers.section.services').props.onChange({ target: { value: 'second' } })
+  await flush()
+  assert.equal(h.store.getState().config.activeModelId, 'b')
+})
+
 test('rapid provider field commits retain both edits', async () => {
   const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx'), { tree } = form(h)
   named(tree, 'Field', (el) => el.props.value === 'P').props.onCommit('Renamed')

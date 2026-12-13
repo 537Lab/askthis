@@ -324,6 +324,7 @@ export class ConfigStore {
       })
       .map((p) => {
         const modelIds = new Set<string>()
+        const lastModelId = p.id === cfg.activeProviderId ? cfg.activeModelId : p.lastModelId
         return {
           id: String(p.id),
           name: typeof p.name === 'string' ? p.name : p.id,
@@ -346,19 +347,16 @@ export class ConfigStore {
                   ? m.contextWindow : undefined
               }))
             : [],
+          lastModelId: lastModelId && modelIds.has(lastModelId) ? lastModelId : undefined,
           reasoningStyle: VALID_REASONING_STYLES.includes(p.reasoningStyle)
             ? p.reasoningStyle
             : (typeof p.reasoningStyle === 'string' && Object.hasOwn(LEGACY_STYLE_MAP, p.reasoningStyle)
                 ? LEGACY_STYLE_MAP[p.reasoningStyle] : 'auto')
         }
       })
-    const active = cfg.providers.find((p) => p.id === cfg.activeProviderId)
-    if (!active) {
-      cfg.activeProviderId = cfg.providers[0]?.id ?? ''
-      cfg.activeModelId = cfg.providers[0]?.models[0]?.id ?? ''
-    } else if (!active.models.some((m) => m.id === cfg.activeModelId)) {
-      cfg.activeModelId = active.models[0]?.id ?? ''
-    }
+    const active = cfg.providers.find((p) => p.id === cfg.activeProviderId) ?? cfg.providers[0]
+    cfg.activeProviderId = active?.id ?? ''
+    cfg.activeModelId = active?.lastModelId ?? active?.models[0]?.id ?? ''
     return cfg
   }
 

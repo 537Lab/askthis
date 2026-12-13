@@ -446,7 +446,7 @@ export class AskThisApp {
       if (!this.guardSender(e, 'settings')) return { ok: false, message: 'blocked' }
       const provider = this.store.get().providers.find((p) => p.id === providerId)
       if (!provider) return { ok: false, message: 'Provider not found' }
-      const m = (model && model.trim()) || provider.models[0]?.id || ''
+      const m = model?.trim() || provider.lastModelId || provider.models[0]?.id
       if (!m) return { ok: false, message: 'No model selected' }
       return testProvider(provider, this.store.getApiKey(providerId), m)
     })
@@ -493,7 +493,7 @@ export class AskThisApp {
         if (targetProvider) {
           nextPatch.activeProviderId = targetProvider.id
           if (typeof payload.modelId !== 'string') {
-            nextPatch.activeModelId = targetProvider.models[0]?.id ?? ''
+            nextPatch.activeModelId = targetProvider.lastModelId ?? targetProvider.models[0]?.id ?? ''
           }
         }
       }
