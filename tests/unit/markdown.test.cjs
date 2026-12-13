@@ -132,3 +132,16 @@ test('renderSafeMarkdown enforces strict DOMPurify allowlists and safe language-
   hook({ tagName: 'P' }, pTag)
   assert.equal(pTag.keepAttr, false)
 })
+
+test('TeX stays literal through Markdown parsing without consuming prices, code or an unfinished delimiter', () => {
+  const { renderSafeMarkdown } = loadSource('src/renderer/src/shared/markdown.tsx', {
+    dompurify: { __esModule: true, default: { sanitize: (html) => html } }
+  })
+  const text = '原价$500，优惠$x$元，$40 to $50。使用 `$y$`。\\(a_i < b_j\\)\n\n' +
+    '\\[\na^2\n- b^2\n\\]\n下一步\n$$x & y$$\n\n```js\n"$v$"\n```\n\n未完成的 \\(x + y'
+  const html = renderSafeMarkdown(text)
+  const math = [...html.matchAll(/<code data-math="">([\s\S]+?)<\/code>/g)].map((match) => match[1])
+  assert.deepEqual(math, ['$x$', '\\(a_i &lt; b_j\\)', '\\[\na^2\n- b^2\n\\]', '$$x &amp; y$$'])
+  assert.ok(html.includes('原价$500') && html.includes('$40 to $50') && html.includes('<code>$y$</code>'))
+  assert.ok(html.includes('未完成的 \\(x + y'))
+})

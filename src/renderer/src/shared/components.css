@@ -1,3 +1,5 @@
+@import 'temml/dist/Temml-Local.css';
+
 /* ============================================================
    Shared UI components (buttons, inputs, rows, switches…)
    ============================================================ */
@@ -335,6 +337,10 @@
 .at-markdown table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: max(12px, .93em); margin: .7em 0; }
 .at-markdown th, .at-markdown td { border: 1px solid var(--border); padding: 5px 9px; min-width: 4em; }
 .at-markdown th { background: var(--bg-soft); font-weight: 600; }
+.at-markdown .math-inline { display: inline-block; max-width: 100%; overflow: auto hidden; vertical-align: middle; padding-block: 1px; font-size: 1.06em; }
+.at-markdown .math-block { display: block; overflow-x: auto; padding: .3em 0; font-size: 1.12em; }
+.at-markdown .math-block > math { width: max-content; margin: auto; }
+.at-markdown .math-block + br { display: none; }
 .at-markdown code { font-family: var(--font-mono); font-size: max(12px, .9em); background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
 .at-markdown pre { margin: .7em 0; padding: 8px 12px 10px; font: inherit; background: var(--bg-soft); border: 1px solid var(--border); border-radius: 8px; }
 .at-markdown pre code { display: block; overflow-x: auto; padding: 0; background: none; line-height: 1.6; }

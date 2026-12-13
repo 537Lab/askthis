@@ -1,11 +1,63 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
-import { marked } from 'marked'
+import { Marked } from 'marked'
 import DOMPurify from 'dompurify'
+import temml from 'temml'
 
-marked.setOptions({
+// Recognize TeX before Markdown consumes escapes, underscores or list markers.
+const displayMath = /^(?:\$\$(?:\\[\s\S]|[^\\$`]|\$(?!\$))+?\$\$|\\\[(?:\\[\s\S]|[^\\`])+?\\\])/
+const markdown = new Marked({
   gfm: true,
-  breaks: true
+  breaks: true,
+  extensions: [{
+    name: 'mathBlock',
+    level: 'block',
+    start: (src) => src.search(/\n(?:\$\$|\\\[)/),
+    tokenizer(src) {
+      const raw = displayMath.exec(src)?.[0]
+      if (raw && (!src[raw.length] || src[raw.length] === '\n')) return { type: 'mathBlock', raw, text: raw }
+    },
+    renderer: ({ text }) => '<p><code data-math="">' + escapeHtml(text) + '</code></p>\n'
+  }, {
+    name: 'math',
+    level: 'inline',
+    start: (src) => src.search(/\$|\\[([]/),
+    tokenizer(src) {
+      const raw = displayMath.exec(src)?.[0]
+        ?? /^\\\((?:\\.|[^\\\n`])+?\\\)/.exec(src)?.[0]
+        ?? /^\$(?![\s$])(?:\\.|[^\\\n$`])+(?<!\s)\$(?!\d)/.exec(src)?.[0]
+      if (raw) {
+        // Avoid pairing a price with a later variable or crossing prose.
+        if (raw[0] === '$' && raw[1] !== '$') {
+          const body = raw.slice(1, -1).replace(/\\text\{[^{}]*\}/g, '')
+          if (/[，。！？：；\p{Script=Han}]/u.test(body) || /^\d[\d.,]*(?:\/[a-z]+)?\s+(?:and|to|off|for|get|per)\b/i.test(body)) return
+        }
+        return { type: 'math', raw }
+      }
+      // The closing delimiter may arrive in a later stream chunk.
+      const open = /^(?:\$\$|\\[([])/.exec(src)?.[0]
+      if (open) return { type: 'text', raw: open, text: open }
+    },
+    renderer: ({ raw }) => '<code data-math="">' + escapeHtml(raw) + '</code>'
+  }]
 })
+
+function renderMath(block: Element): void {
+  for (const el of block.querySelectorAll('code[data-math]')) {
+    const raw = el.textContent
+    const displayMode = raw.startsWith('$$') || raw.startsWith('\\[')
+    const n = raw.startsWith('$') && !displayMode ? 1 : 2
+    const node = document.createElement('span')
+    try {
+      temml.render(raw.slice(n, -n), node, { displayMode, throwOnError: true, trust: false })
+    } catch (err) {
+      if (err instanceof temml.ParseError) continue
+      throw err
+    }
+    node.className = displayMode ? 'math-block' : 'math-inline'
+    node.title = raw
+    el.replaceWith(node)
+  }
+}
 
 const SAFE_LANG_CLASS = /^language-[a-z0-9_+-]+$/i
 
@@ -15,7 +67,7 @@ const SAFE_LANG_CLASS = /^language-[a-z0-9_+-]+$/i
  */
 export function renderSafeMarkdown(text: string): string {
   try {
-    const raw = marked.parse(text) as string
+    const raw = markdown.parse(text) as string
     const hook = (
       node: Element,
       data: { attrName: string; attrValue: string; keepAttr: boolean }
@@ -88,15 +140,16 @@ export function Markdown({
     if (!root) return
 
     // Markdown can reinterpret earlier lines (e.g. reference links). Compare the
-    // sanitized blocks before adding toolbars so unchanged blocks stay mounted.
+    // sanitized blocks before typesetting or adding toolbars so unchanged blocks stay mounted.
     const next = document.createElement('div')
     next.innerHTML = html
     const blocks = Array.from(next.childNodes)
     for (const [i, block] of blocks.entries()) {
       const live = root.childNodes[i]
       if (live && block.isEqualNode(originals.current.get(live) ?? live)) continue
-      if (block instanceof Element && (block.matches('pre') || block.querySelector('pre'))) {
+      if (block instanceof Element && (block.matches('pre') || block.querySelector('pre, code[data-math]'))) {
         originals.current.set(block, block.cloneNode(true))
+        renderMath(block)
       }
       if (live) live.replaceWith(block)
       else root.append(block)

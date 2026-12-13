@@ -84,9 +84,23 @@ export function HistorySection(): React.JSX.Element {
     if (!turns || !q) return
     const pattern = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
     const matches: Range[] = []
-    const walker = document.createTreeWalker(turns, NodeFilter.SHOW_TEXT)
+    const walker = document.createTreeWalker(turns, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT
+        const el = node as Element
+        if (el.matches('.at-code-bar, math')) return NodeFilter.FILTER_REJECT
+        return el.matches('.math-inline, .math-block') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP
+      }
+    })
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (node.parentElement?.closest('.at-code-bar')) continue
+      if (node instanceof HTMLElement) {
+        if (node.title.toLowerCase().includes(q)) {
+          const range = new Range()
+          range.selectNodeContents(node)
+          matches.push(range)
+        }
+        continue
+      }
       for (const hit of node.textContent!.matchAll(pattern)) {
         const range = new Range()
         range.setStart(node, hit.index)
