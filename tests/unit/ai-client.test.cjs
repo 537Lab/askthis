@@ -356,6 +356,16 @@ test('SSE mislabeled as JSON still streams and can be stopped before EOF', { tim
   assert.equal(fixture.cancelled, true)
 })
 
+test('failed generations cannot become successful when followed by DONE', async () => {
+  for (const [reason, code] of [['content_filter', 'CONTENT_FILTERED'], ['error', 'UPSTREAM_UNAVAILABLE']]) {
+    const data = oaDelta('unfinished') + 'data: {"choices":[{"finish_reason":"' + reason + '"}]}\n\ndata: [DONE]\n\n'
+    const { streamChat } = client(async () => response(data).res)
+    const deltas = []
+    await assert.rejects(streamChat(options({ onDelta: (_, text) => deltas.push(text) })), error => error.code === code)
+    assert.deepEqual(deltas, ['unfinished'])
+  }
+})
+
 test('OpenAI preserves usage after finish_reason and before DONE', async () => {
   const data = oaDelta('ok') + 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n' +
     'data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}\n\n' +

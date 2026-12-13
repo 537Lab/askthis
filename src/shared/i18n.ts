@@ -299,6 +299,7 @@ const zh: Record<string, string> = {
   'err.NETWORK_ERROR': '网络连接失败，请检查网络或代理设置',
   'err.TIMEOUT': '请求超时，请检查网络或代理',
   'err.ABORTED': '已停止',
+  'err.CONTENT_FILTERED': '服务商的内容过滤中止了回答。请调整提问后重试。',
   'err.EMPTY_RESPONSE': '模型未返回正文，请重试或切换模型。',
   'err.UNKNOWN': '请求失败，请稍后重试',
 
@@ -600,6 +601,7 @@ const en: Record<string, string> = {
   'err.NETWORK_ERROR': 'Network connection failed — check your internet or proxy settings',
   'err.TIMEOUT': 'Request timed out — check your network or proxy',
   'err.ABORTED': 'Stopped',
+  'err.CONTENT_FILTERED': 'The provider stopped this answer due to its content policy. Try rephrasing your question.',
   'err.EMPTY_RESPONSE': 'The model returned no answer. Retry or switch models.',
   'err.UNKNOWN': 'Request failed, please retry',
 

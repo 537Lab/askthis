@@ -235,8 +235,13 @@ async function streamOpenAICompatible(opts: StreamOptions, signal: AbortSignal):
           opts.onDelta('text', content)
         }
       }
-      if (choice?.finish_reason) sawStopMarker = true
-      if (choice?.finish_reason === 'length') hitTokenLimit = true
+      const reason = choice?.finish_reason
+      if (reason === 'content_filter' || reason === 'error') {
+        const code = reason === 'content_filter' ? 'CONTENT_FILTERED' : 'UPSTREAM_UNAVAILABLE'
+        throw new AIError(`Generation stopped: ${reason}`, undefined, undefined, code, false)
+      }
+      if (reason) sawStopMarker = true
+      if (reason === 'length') hitTokenLimit = true
       if (json.usage) usage = normalizeUsage(json.usage)
     }
   } catch (err) {

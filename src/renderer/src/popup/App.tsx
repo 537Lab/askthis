@@ -664,6 +664,7 @@ function PermissionCard(): React.JSX.Element {
 }
 
 const ERROR_TOKENS = [
+  'CONTENT_FILTERED',
   'EMPTY_RESPONSE',
   'NO_PROVIDER',
   'NO_MODEL',
