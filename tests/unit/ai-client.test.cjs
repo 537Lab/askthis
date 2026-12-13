@@ -71,6 +71,47 @@ test('SSE ignores comments and joins only data fields in CRLF events', async () 
 })
 
 for (const kind of ['openai-compatible', 'anthropic']) {
+  test(kind + ': token limit remains incomplete through terminal markers and EOF', async () => {
+    const data = kind === 'anthropic'
+      ? antDelta('part') + 'data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":2}}\n\n'
+      : oaDelta('part') + 'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n\n' +
+        'data: {"choices":[],"usage":{"completion_tokens":2}}\n\n'
+    const terminal = kind === 'anthropic' ? 'data: {"type":"message_stop"}\n\n' : 'data: [DONE]\n\n'
+    for (const end of [terminal, '']) {
+      const { streamChat } = client(async () => response(data + end).res)
+      const deltas = []
+      const result = await streamChat(options({ provider: provider(kind), onDelta: (_, text) => deltas.push(text) }))
+      assert.equal(result.incomplete, true)
+      assert.equal(result.usage.completionTokens, 2)
+      assert.deepEqual(deltas, ['part'])
+    }
+  })
+
+  for (const name of ['AbortError', 'TimeoutError']) {
+    test(kind + ': ' + name + ' cancels a pending stream read', { timeout: 2000 }, async () => {
+      const ctrl = new AbortController()
+      const reason = new DOMException('interrupted', name)
+      const data = kind === 'anthropic' ? antDelta('part') : oaDelta('part')
+      let cancelled = false
+      const body = new ReadableStream({
+        start(c) { c.enqueue(new TextEncoder().encode(data)) },
+        pull() { ctrl.abort(reason) },
+        cancel() { cancelled = true }
+      }, { highWaterMark: 0 })
+      const { streamChat } = client(async () => new Response(body))
+      const deltas = []
+      await assert.rejects(streamChat(options({
+        provider: provider(kind), signal: ctrl.signal,
+        onDelta: (_, text) => deltas.push(text)
+      })), (error) => name === 'AbortError'
+        ? error.name === 'AbortError'
+        : error.code === 'TIMEOUT' && error.retryable === false)
+      assert.deepEqual(deltas, ['part'])
+      assert.equal(cancelled, true)
+      assert.equal(body.locked, false)
+    })
+  }
+
   test(kind + ': terminal event completes and cancels an open response', async (t) => {
     const data = kind === 'anthropic'
       ? antDelta('ok') + 'data: {"type":"message_stop"}\n\n'

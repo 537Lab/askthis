@@ -39,7 +39,7 @@ export interface StreamOptions {
 
 export interface StreamResult {
   usage?: UsageInfo
-  /** True when the stream ended without a proper stop marker (connection dropped). */
+  /** True when the provider hit its token limit or the stream ended without a stop marker. */
   incomplete?: boolean
 }
 
@@ -188,6 +188,7 @@ async function streamOpenAICompatible(opts: StreamOptions, signal: AbortSignal):
 
   let usage: UsageInfo | undefined
   let sawStopMarker = false
+  let hitTokenLimit = false
   let receivedAny = false
 
   try {
@@ -235,6 +236,7 @@ async function streamOpenAICompatible(opts: StreamOptions, signal: AbortSignal):
         }
       }
       if (choice?.finish_reason) sawStopMarker = true
+      if (choice?.finish_reason === 'length') hitTokenLimit = true
       if (json.usage) usage = normalizeUsage(json.usage)
     }
   } catch (err) {
@@ -245,7 +247,7 @@ async function streamOpenAICompatible(opts: StreamOptions, signal: AbortSignal):
   if (!sawStopMarker && !receivedAny) {
     throw new AIError('Stream ended before a response was received', undefined, undefined, 'NETWORK_ERROR', true)
   }
-  return { usage, incomplete: !sawStopMarker && receivedAny }
+  return { usage, incomplete: hitTokenLimit || !sawStopMarker }
 }
 
 /* ============================== Anthropic streaming ============================== */
@@ -281,6 +283,7 @@ async function streamAnthropic(opts: StreamOptions, signal: AbortSignal): Promis
 
   const usage: UsageInfo = {}
   let sawStopMarker = false
+  let hitTokenLimit = false
   let receivedAny = false
 
   try {
@@ -320,11 +323,11 @@ async function streamAnthropic(opts: StreamOptions, signal: AbortSignal): Promis
           const u = json.usage
           if (u) usage.completionTokens = u.output_tokens
           if (json.delta?.stop_reason) sawStopMarker = true
+          if (json.delta?.stop_reason === 'max_tokens') hitTokenLimit = true
           break
         }
         case 'message_stop':
-          sawStopMarker = true
-          return { usage, incomplete: false }
+          return { usage, incomplete: hitTokenLimit }
         case 'error': {
           const errMsg = String(json.error?.message ?? 'API error')
           const classified = classifyAIError(undefined, errMsg, provider.baseUrl, json.error?.type ?? json.error?.code)
@@ -346,7 +349,7 @@ async function streamAnthropic(opts: StreamOptions, signal: AbortSignal): Promis
   if (!sawStopMarker && !receivedAny) {
     throw new AIError('Stream ended before a response was received', undefined, undefined, 'NETWORK_ERROR', true)
   }
-  return { usage, incomplete: !sawStopMarker && receivedAny }
+  return { usage, incomplete: hitTokenLimit || !sawStopMarker }
 }
 
 /* ============================== request helpers ============================== */
@@ -442,6 +445,12 @@ function combineSignals(user: AbortSignal | undefined, timeoutSec: number): Abor
 /** Yields complete SSE data events, joining multiple data fields with a newline. */
 async function* readSSE(res: Response, signal: AbortSignal): AsyncGenerator<string> {
   const reader = res.body!.getReader()
+  // Abort must wake a pending read even if the transport ignores the fetch signal.
+  const cancel = () => {
+    void reader.cancel(signal.reason).catch(() => { /* Preserve the original stream error. */ })
+  }
+  if (signal.aborted) cancel()
+  else signal.addEventListener('abort', cancel, { once: true })
   const decoder = new TextDecoder()
   let buf = ''
   let data: string[] = []
@@ -479,16 +488,9 @@ async function* readSSE(res: Response, signal: AbortSignal): AsyncGenerator<stri
       }
     }
   } finally {
-    try {
-      await reader.cancel()
-    } catch {
-      /* ignore */
-    }
-    try {
-      reader.releaseLock()
-    } catch {
-      /* ignore */
-    }
+    signal.removeEventListener('abort', cancel)
+    if (!signal.aborted) cancel()
+    reader.releaseLock()
   }
 }
 
