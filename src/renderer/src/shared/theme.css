@@ -17,7 +17,7 @@
   --bg-active: rgba(0, 0, 0, 0.08);
   --text: #191c1f;
   --text-2: #575f6a;
-  --text-3: #8d95a0;
+  --text-3: #666f7b;
   --border: rgba(0, 0, 0, 0.09);
   --border-2: rgba(0, 0, 0, 0.17);
   --accent: #3574f0;
@@ -49,7 +49,7 @@
     --bg-active: rgba(255, 255, 255, 0.1);
     --text: #e8eaed;
     --text-2: #a2a9b4;
-    --text-3: #6f7680;
+    --text-3: #929ba8;
     --border: rgba(255, 255, 255, 0.1);
     --border-2: rgba(255, 255, 255, 0.18);
     --accent: #4a86f7;

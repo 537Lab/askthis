@@ -392,7 +392,7 @@ const en: Record<string, string> = {
   'general.history.cleared': 'Cleared',
   'general.history.clearConfirm': 'Clear all query history? This cannot be undone.',
 
-  'history.search': 'Search questions, answers or models…',
+  'history.search': 'Search history…',
   'history.empty': 'No query history yet',
   'history.noMatch': 'No matching history entries',
   'history.count': '{n} entries',
