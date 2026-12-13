@@ -71,6 +71,7 @@ function PopupCard(): React.JSX.Element {
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [pinned, setPinned] = useState(false)
   const [actionError, setActionError] = useState('')
+  const [copyNotice, setCopyNotice] = useState<'popup.latestCopied' | 'popup.partialCopied'>()
   const busy = store.status === 'waiting' || store.status === 'streaming'
   const hasTurns = store.turns.length > 0
   const cfg = store.config
@@ -144,6 +145,7 @@ function PopupCard(): React.JSX.Element {
     setSwitcherOpen(false)
     setPinned(false)
     setActionError('')
+    setCopyNotice(undefined)
     composingRef.current = false
     if (!usePopupStore.getState().question) {
       const id = window.setTimeout(() => {
@@ -166,6 +168,7 @@ function PopupCard(): React.JSX.Element {
   }, [store.turns, store.status, draft])
 
   useEffect(() => {
+    let noticeTimer = 0
     const onKey = async (e: KeyboardEvent): Promise<void> => {
       if (e.defaultPrevented || composingRef.current || e.isComposing || e.keyCode === 229) return
       if (e.key === 'Escape') {
@@ -199,9 +202,14 @@ function PopupCard(): React.JSX.Element {
       if (e.shiftKey && e.key.toLowerCase() === 'c' && keyContextRef.current.lastAnswer) {
         e.preventDefault?.()
         setActionError('')
+        const { lastAnswer, busy } = keyContextRef.current
         try {
-          await window.api.popup.copy(keyContextRef.current.lastAnswer)
+          await window.api.popup.copy(lastAnswer)
+          window.clearTimeout(noticeTimer)
+          setCopyNotice(busy ? 'popup.partialCopied' : 'popup.latestCopied')
+          noticeTimer = window.setTimeout(() => setCopyNotice(undefined), 1600)
         } catch (error) {
+          setCopyNotice(undefined)
           setActionError(String(error))
         }
         return
@@ -242,7 +250,10 @@ function PopupCard(): React.JSX.Element {
       }
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.clearTimeout(noticeTimer)
+    }
   }, [])
 
   const syncFollow = (): void => {
@@ -290,6 +301,7 @@ function PopupCard(): React.JSX.Element {
             ) : (
               <span className="head__model" title={modelLabel}>{modelLabel}</span>
             )}
+            {copyNotice ? <span className="head__notice" role="status"><CheckIcon size={13} />{t(copyNotice)}</span> : null}
           </div>
           <div className="head__actions">
             <IconButton

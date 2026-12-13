@@ -75,7 +75,9 @@ export function HistorySection(): React.JSX.Element {
   }, [entries, q])
 
   const selected = filtered.find((e) => e.id === selectedId) ?? filtered[0]
-  const copyLabel = copy && copy.id === selected?.id ? copy.label : 'history.copyAnswer'
+  const copyLabel = copy && copy.id === selected?.id
+    ? copy.label
+    : (selected?.turns?.length ?? 0) > 1 ? 'history.copyAnswers' : 'history.copyAnswer'
 
   // Highlight the rendered text without changing Markdown, selection or keyboard focus.
   useLayoutEffect(() => {
