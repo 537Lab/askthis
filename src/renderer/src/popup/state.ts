@@ -20,6 +20,7 @@ export interface PopupStore {
   config: PublicConfig | null
   /** bumped on every activation — lets effects reset per session */
   activationSeq: number
+  resumeDraft: boolean
   status: PopupStatus
   question: string
   questionSource: CaptureSource
@@ -45,6 +46,7 @@ function newTurn(q: string): Turn {
 export const usePopupStore = create<PopupStore>((set) => ({
   config: null,
   activationSeq: 0,
+  resumeDraft: false,
   status: 'idle',
   question: '',
   questionSource: 'none',
@@ -68,6 +70,7 @@ export const usePopupStore = create<PopupStore>((set) => ({
         : null
       return {
         activationSeq: s.activationSeq + 1,
+        resumeDraft: !!payload.resumeDraft && !s.turns.length && s.needsPermission === !!payload.needsPermission,
         status: restored
           ? 'done'
           : payload.needsPermission

@@ -127,14 +127,16 @@ function PopupCard(): React.JSX.Element {
   }, [store.activationSeq, maxInputHeight])
 
   useLayoutEffect(() => {
-    setDraft('')
+    if (!store.resumeDraft) {
+      setDraft('')
+      composingRef.current = false
+    }
     followingRef.current = true
     setShowLatest(false)
     setSwitcherOpen(false)
     setPinned(false)
     setActionError('')
     setCopyNotice(undefined)
-    composingRef.current = false
     // An activation with a completed turn is a history continuation.
     if (!store.question || store.completed) inputRef.current?.focus()
   }, [store.activationSeq])

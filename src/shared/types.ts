@@ -160,6 +160,8 @@ export interface ActivatePayload {
   source: CaptureSource
   /** True when a query should start immediately (text was captured). */
   autoQuery: boolean
+  /** An empty shortcut activation while the card was still visible. */
+  resumeDraft?: boolean
   /** macOS: Accessibility permission is missing — show the grant UI. */
   needsPermission?: boolean
   /** The captured text was truncated to the input limit. */

@@ -190,8 +190,19 @@ test('intentional hide to return focus does not cancel the replacement activatio
   h.app.popup.show = () => { visible = true }
   await h.app.openQuickLook()
   assert.equal(h.sent[0].text, 'new text')
+  assert.equal(h.sent[0].resumeDraft, false)
   assert.ok(h.calls.includes('start'))
   assert.ok(!h.calls.includes('focus'), 'captured query should leave focus with the source app')
+})
+
+test('a blank shortcut activation can resume the first draft only while the card is visible', async () => {
+  const h = appHarness({ mode: 'manual' })
+  h.app.popup.browserWindow = { isFocused: () => true }
+  await h.app.openQuickLook()
+  await h.app.openQuickLook()
+  h.app.closePopup()
+  await h.app.openQuickLook()
+  assert.deepEqual(h.sent.map((event) => event.resumeDraft), [false, true, false])
 })
 
 test('global Escape rechecks pinning and pointer distance before dismissing', () => {

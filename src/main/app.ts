@@ -161,10 +161,11 @@ export class AskThisApp {
   private async openQuickLookInner(): Promise<void> {
     const generation = ++this.quickLookGeneration
     const cfg = this.store.get()
+    const visibleBeforeCapture = this.popup.isVisible()
 
     // If the popup currently owns keyboard focus (user was typing in it),
     // hand focus back to the previous app before simulating a copy.
-    if (this.popup.isVisible()) {
+    if (visibleBeforeCapture) {
       const win = this.popup.browserWindow
       if (win?.isFocused()) {
         this.popup.hide()
@@ -210,6 +211,7 @@ export class AskThisApp {
       text: session.sourceText,
       source: capture.source,
       autoQuery: !!capture.text,
+      resumeDraft: visibleBeforeCapture && !capture.text,
       needsPermission,
       truncated: session.truncated,
       promptId: cfg.activePromptId

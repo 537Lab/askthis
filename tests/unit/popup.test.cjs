@@ -130,6 +130,22 @@ test('continuing history focuses the composer while a fresh selection leaves foc
   }
 })
 
+test('blank reactivation keeps only an unsent first draft with unchanged permission', () => {
+  const { usePopupStore } = loadSource('src/renderer/src/popup/state.ts')
+  const { applyActivate, addUserTurn } = usePopupStore.getState()
+  const blank = { text: '', source: 'none', autoQuery: false }
+  for (const change of ['none', 'permission', 'sent', 'closed']) {
+    applyActivate(blank)
+    if (change === 'sent') addUserTurn('Q')
+    applyActivate({ ...blank, needsPermission: change === 'permission', resumeDraft: change !== 'closed' })
+    const h = popupHarness({ draft: 'half-written' })
+    Object.assign(h.state, usePopupStore.getState())
+    h.effects.forEach((effect) => effect())
+    h.render()
+    assert.equal(h.find((el) => el.type === 'textarea').props.value, change === 'none' ? 'half-written' : '', change)
+  }
+})
+
 test('a manually started conversation uses follow-up semantics after its first turn', () => {
   const h = popupHarness({ needsPermission: false, turns: [{ q: 'typed', a: 'answer' }], status: 'done' })
   assert.equal(h.input.props.placeholder, 'popup.ask.placeholder')
