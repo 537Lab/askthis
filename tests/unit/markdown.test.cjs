@@ -17,7 +17,7 @@ function markdownHarness({ writeText = () => Promise.resolve(), onCopyCode } = {
   }
   const pre = new Element('pre'), code = new Element('code', 'const x = 1\n')
   code.className = 'language-js'; pre.append(code)
-  const root = { childNodes: [], querySelectorAll: () => [pre], contains: (item) => item === pre }, layoutEffects = [], timers = new Map()
+  const root = { childNodes: [], querySelectorAll: (selector) => selector === 'pre' ? [pre] : [], contains: (item) => item === pre }, layoutEffects = [], timers = new Map()
   let timerId = 0
   const { Markdown } = loadSource('src/renderer/src/shared/markdown.tsx', {
     react: { ...React, useRef: (value) => ({ current: value }), useMemo: (fn) => fn(), useLayoutEffect: (fn) => layoutEffects.push(fn) },

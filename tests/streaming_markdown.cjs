@@ -1,0 +1,55 @@
+// After npm run build, run: npx electron tests/streaming_markdown.cjs
+// Use Chromium's real DOM selection and scrolling, with no global hotkeys or system clipboard.
+const { app, BrowserWindow, ipcMain } = require('electron')
+const assert = require('node:assert/strict')
+const path = require('node:path')
+const { once } = require('node:events')
+
+app.dock?.hide()
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({
+    width: 320, height: 560, show: false, frame: false,
+    webPreferences: { preload: path.resolve('out/preload/index.js'), backgroundThrottling: false, partition: 'reading' }
+  })
+  const page = win.webContents
+  const evaluate = (js) => page.executeJavaScript(js)
+  const painted = () => evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+  ipcMain.handle('config:get', () => ({ locale: 'en-US', activeModelId: 'Preview', prompts: [] }))
+  const ready = once(ipcMain, 'popup:resize', { signal: AbortSignal.timeout(10000) })
+  await win.loadFile(path.resolve('out/renderer/popup.html'))
+  await ready
+  page.send('popup:activate', { text: 'Compare', source: 'selection', autoQuery: true })
+  page.send('query:event', { type: 'start', requestId: 'test', model: 'Preview' })
+  const append = async (delta) => {
+    page.send('query:event', { type: 'delta', requestId: 'test', channel: 'text', delta })
+    await painted()
+  }
+
+  await append('| Name | Client | Server | Version | Response | Platform |\n|---|---|---|---|---|---|\n| First | Component | Container | 10.2.0 | 150 ms | Mac |')
+  const offset = await evaluate(`{
+    const table = document.querySelector('table')
+    table.scrollLeft = 60
+    getSelection().selectAllChildren(table.querySelector('td'))
+    table.scrollLeft
+  }`)
+  assert.ok(offset > 0)
+  await append('\n| Second | Desktop | Service | 11.3.0 | 215 ms | Linux |')
+  assert.equal(await evaluate('document.querySelector("table").scrollLeft'), offset)
+  assert.equal(await evaluate('String(getSelection())'), 'First')
+
+  await append('\n\nCompare **latency')
+  await evaluate("{ const first = document.querySelector('p').firstChild; getSelection().setBaseAndExtent(first, 0, first, 7) }")
+  await append('** first.\n\n```type')
+  assert.equal(await evaluate('String(getSelection())'), 'Compare')
+  await append('script\nconst delay = 150;\n```\n\n<pre>plain</pre>')
+  assert.equal(await evaluate("document.querySelector('.at-code-bar span').textContent"), 'typescript')
+  const copies = []
+  ipcMain.handle('popup:copy', (_, value) => { copies.push(value) })
+  await evaluate("document.querySelectorAll('.at-code-copy').forEach(b => b.click())")
+  assert.deepEqual(copies, ['const delay = 150;', 'plain'])
+  console.log('PASS streaming table, selection, formatting and code copy')
+  app.exit(0)
+}).catch(error => {
+  console.error(error)
+  app.exit(1)
+})

@@ -108,20 +108,40 @@ export function renderSafeMarkdown(text: string): string {
   }
 }
 
-// Keep the browser's selection when a paragraph or fenced block grows in place.
-// Marked adds a trailing newline to code, even before the next token arrives.
-function extendText(live: Element, next: Element): boolean {
-  if (live.tagName !== next.tagName || !next.matches('p, pre')) return false
-  const code = next.matches('pre')
-  const from = code ? live.querySelector('code')! : live
-  const to = code ? next.querySelector('code')! : next
-  const text = from.firstChild
-  if (!(text instanceof Text) || text.nextSibling || !(to.firstChild instanceof Text) ||
-      to.firstChild.nextSibling || from.className !== to.className) return false
-  const prefix = code ? text.data.replace(/\n$/, '') : text.data
-  if (!to.firstChild.data.startsWith(prefix)) return false
-  text.replaceData(prefix.length, text.length - prefix.length, to.firstChild.data.slice(prefix.length))
+// Preserve scroll and selection in unfinished tables, lists and paragraphs.
+// Replace nodes whose markup changed (e.g. a link resolved by a later line).
+function updateNode(live: ChildNode, next: ChildNode): boolean {
+  if (live instanceof Text && next instanceof Text) {
+    // Closing Markdown delimiters may shorten a text node just after a selection.
+    const before = live.data, after = next.data
+    let i = 0
+    while (i < before.length && before[i] === after[i]) i++
+    live.replaceData(i, before.length - i, after.slice(i))
+    return true
+  }
+  if (!(live instanceof Element && next instanceof Element)) return false
+  // Typeset formulas keep their original TeX as the tooltip.
+  if (live instanceof HTMLSpanElement && next.matches('code[data-math]') && live.title === next.textContent) return true
+  if (!live.cloneNode().isEqualNode(next.cloneNode())) return false
+  if (next instanceof HTMLPreElement) {
+    // Skip the toolbar and keep its reference to the original code element.
+    if (live.childNodes.length !== next.childNodes.length + 1) return false
+    const code = next.firstChild
+    if (code instanceof Element && code.tagName === 'CODE' && !code.nextSibling) return updateNode(live.lastChild!, code)
+    return Array.from(next.childNodes).every((child, i) => child.isEqualNode(live.childNodes[i + 1]))
+  }
+  updateChildren(live, next)
   return true
+}
+
+function updateChildren(live: Element, next: Element): void {
+  const children = Array.from(next.childNodes)
+  for (const [i, child] of children.entries()) {
+    const current = live.childNodes[i]
+    if (!current) live.append(child)
+    else if (!current.isEqualNode(child) && !updateNode(current, child)) current.replaceWith(child)
+  }
+  while (live.childNodes.length > children.length) live.lastChild!.remove()
 }
 
 /**
@@ -147,7 +167,6 @@ export function Markdown({
 
   const html = useMemo(() => renderSafeMarkdown(text), [text])
 
-  const originals = useRef(new WeakMap<ChildNode, Node>())
   const toolbars = useRef(new Map<HTMLPreElement, () => void>())
 
   // Finish adding toolbars before the popup measures the bottom of the answer.
@@ -155,26 +174,10 @@ export function Markdown({
     const root = containerRef.current
     if (!root) return
 
-    // Markdown can reinterpret earlier lines (e.g. reference links). Compare the
-    // sanitized blocks before typesetting or adding toolbars so unchanged blocks stay mounted.
     const next = document.createElement('div')
     next.innerHTML = html
-    const blocks = Array.from(next.childNodes)
-    for (const [i, block] of blocks.entries()) {
-      const live = root.childNodes[i]
-      if (live && block.isEqualNode(originals.current.get(live) ?? live)) continue
-      if (live instanceof Element && block instanceof Element && extendText(live, block)) {
-        if (live.matches('pre')) originals.current.set(live, block)
-        continue
-      }
-      if (block instanceof Element && (block.matches('pre') || block.querySelector('pre, code[data-math]'))) {
-        originals.current.set(block, block.cloneNode(true))
-        renderMath(block)
-      }
-      if (live) live.replaceWith(block)
-      else root.append(block)
-    }
-    while (root.childNodes.length > blocks.length) root.lastChild!.remove()
+    updateChildren(root, next)
+    renderMath(root)
 
     for (const [pre, dispose] of toolbars.current) {
       if (root.contains(pre)) continue
@@ -183,7 +186,8 @@ export function Markdown({
     }
     for (const pre of root.querySelectorAll('pre')) {
       if (toolbars.current.has(pre)) continue
-      const codeEl = pre.querySelector('code')
+      const codeEl = pre.childNodes.length === 1 ? pre.querySelector('code') : null
+      const plainText = codeEl ? '' : pre.textContent
       const langMatch = codeEl?.className.match(/\blanguage-([a-z0-9_+-]+)/i)
       const lang = langMatch ? langMatch[1] : ''
 
@@ -213,7 +217,7 @@ export function Markdown({
         btn.removeAttribute('data-copied')
         errorLabel.textContent = ''
         try {
-          const codeText = (codeEl?.textContent ?? pre.textContent ?? '').replace(/\n$/, '')
+          const codeText = (codeEl?.textContent ?? plainText).replace(/\n$/, '')
           if (copyRef.current) await copyRef.current(codeText)
           else await navigator.clipboard.writeText(codeText)
         } catch (error) {
