@@ -182,8 +182,8 @@ export type QueryEvent =
   | { type: 'start'; requestId: string; model: string }
   | { type: 'delta'; requestId: string; channel: 'text' | 'reasoning'; delta: string }
   | { type: 'done'; requestId: string; elapsedMs: number; usage?: UsageInfo; incomplete?: boolean }
-  | { type: 'error'; requestId: string; message: string }
-  | { type: 'aborted'; requestId: string }
+  | { type: 'error'; requestId: string; message: string; restoredPartial?: string }
+  | { type: 'aborted'; requestId: string; restoredPartial?: string }
 
 export interface TestResult {
   ok: boolean

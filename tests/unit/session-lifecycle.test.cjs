@@ -669,3 +669,22 @@ test('truncation stays on the original turn after reopening history and continui
     { q: 'Q1', a: 'A1', incomplete: true }, { q: 'continue', a: 'A2' }
   ])
 })
+
+test('a failed retry before first text keeps the visible partial and its original prompt', async () => {
+  const h = harness(async (opts, call) => {
+    if (call === 1) opts.onDelta('text', 'partial')
+    if (call <= 2) throw new FakeAIError('NETWORK_ERROR')
+    opts.onDelta('text', 'next')
+    return {}
+  })
+  await h.session.start()
+  h.config.activePromptId = 'p2'
+  await h.session.requeryWithCurrentConfig()
+  assert.equal(h.events.at(-1).restoredPartial, 'partial')
+  assert.equal(h.writes.length, 0)
+  await h.session.submit('continue')
+  assert.deepEqual(chat(h.requests.at(-1)), [
+    { role: 'user', content: 'T1:Q1' }, { role: 'assistant', content: 'partial' },
+    { role: 'user', content: 'continue' }
+  ])
+})

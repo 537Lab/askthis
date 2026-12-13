@@ -23,7 +23,7 @@ interface SessionQuestion {
   historyIndex: number
   forgotten?: boolean
   /** Visible unfinished answer, kept only for a live follow-up. */
-  partial?: string
+  partial?: { content: string; answer: string }
 }
 
 export interface SessionDeps {
@@ -134,7 +134,10 @@ export class QuerySession {
     } else {
       const previous = this.currentQuestion
       if (previous?.partial) {
-        this.messages.push({ role: 'user', content: previous.content }, { role: 'assistant', content: previous.partial })
+        this.messages.push(
+          { role: 'user', content: previous.partial.content },
+          { role: 'assistant', content: previous.partial.answer }
+        )
       }
       await this.run(t, t)
     }
@@ -207,15 +210,17 @@ export class QuerySession {
       initial: previousQuestion?.initial ?? (this.currentQuestion === null),
       messageIndex: previousQuestion?.messageIndex ?? this.messages.length,
       historyIndex: previousQuestion?.historyIndex ?? this.historyTurns.length,
-      forgotten: previousQuestion?.forgotten
+      forgotten: previousQuestion?.forgotten,
+      partial: previousQuestion?.partial
     }
     this.currentQuestion = question
     let answer = ''
 
+    let restoredPartial = previousQuestion?.partial?.answer
     const fail = (message: string, detail?: string): void => {
       // Keep the raw server detail in the local log only; renderer gets the friendly code.
       if (detail) console.error('[askthis] ai error detail:', detail)
-      this.deps.emit({ type: 'error', requestId: reqId, message })
+      this.deps.emit({ type: 'error', requestId: reqId, message, restoredPartial })
     }
 
     if (!provider || !provider.baseUrl) {
@@ -299,6 +304,7 @@ export class QuerySession {
         fail('EMPTY_RESPONSE')
         return
       }
+      question.partial = undefined
       this.messages = [...conversation, { role: 'assistant', content: answer }]
       this.deps.emit({
         type: 'done',
@@ -345,9 +351,12 @@ export class QuerySession {
     } catch (err) {
       if (this.disposed || this.currentReqId !== reqId) return
       // A failed regeneration restores the completed answer already in messages.
-      if (this.messages.length === question.messageIndex && answer.trim()) question.partial = answer
+      if (this.messages.length === question.messageIndex && answer.trim()) {
+        question.partial = { content: userContent, answer }
+        restoredPartial = undefined
+      }
       if (ctrl.signal.aborted) {
-        this.deps.emit({ type: 'aborted', requestId: reqId })
+        this.deps.emit({ type: 'aborted', requestId: reqId, restoredPartial })
         return
       }
       if (err instanceof AIError) {

@@ -113,7 +113,11 @@ export const usePopupStore = create<PopupStore>((set) => ({
         case 'aborted':
         case 'error': {
           if (last) {
-            const turn = s.completed ? { ...s.completed, reverted: true } : last
+            const turn = s.completed
+              ? { ...s.completed, reverted: true }
+              : event.restoredPartial
+                ? { ...newTurn(last.q), a: event.restoredPartial, reverted: true }
+                : last
             if (!turn.a.trim()) turn.a = ''
             if (event.type === 'error') turn.error = event.message
             else turn.stopped = true
