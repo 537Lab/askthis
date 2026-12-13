@@ -336,6 +336,13 @@
 .at-markdown a { color: var(--accent); }
 .at-markdown table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: max(12px, .93em); margin: .7em 0; }
 .at-markdown th, .at-markdown td { border: 1px solid var(--border); padding: 5px 9px; min-width: 4em; }
+.at-markdown table:has(th:nth-child(4)) :is(th, td) {
+  padding-inline: 5px;
+  max-width: 18em;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  line-height: 1.5;
+}
 .at-markdown th { background: var(--bg-soft); font-weight: 600; }
 .at-markdown .math-inline { display: inline-block; max-width: 100%; overflow: auto hidden; vertical-align: middle; padding-block: 1px; font-size: 1.06em; }
 .at-markdown .math-block { display: block; overflow-x: auto; padding: .3em 0; font-size: 1.12em; }
