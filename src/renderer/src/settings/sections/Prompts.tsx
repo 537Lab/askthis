@@ -24,6 +24,18 @@ export function PromptsSection(): React.JSX.Element {
       editing.name !== builtinVersion.name)
   const isActive = config.activePromptId === editing.id
 
+  const shortcut = navigator.platform.toLowerCase().includes('mac') ? '⌘' : '^'
+  const move = (step: -1 | 1): void => {
+    void patch((latest) => {
+      const prompts = [...latest.prompts]
+      const index = prompts.findIndex((p) => p.id === editing.id)
+      const target = index + step
+      if (index < 0 || !prompts[target]) return {}
+      prompts.splice(target, 0, ...prompts.splice(index, 1))
+      return { prompts }
+    })
+  }
+
   const setActive = (): void => {
     void patch({ activePromptId: editing.id })
   }
@@ -72,7 +84,7 @@ export function PromptsSection(): React.JSX.Element {
     <Section title={t('nav.prompts')}>
       <div className="prompt-layout" style={{ padding: 14 }}>
         <div className="prompt-list">
-          {config.prompts.map((p) => (
+          {config.prompts.map((p, index) => (
             <button
               key={p.id}
               className={`prompt-list__item${p.id === editing.id ? ' prompt-list__item--active' : ''}`}
@@ -80,6 +92,7 @@ export function PromptsSection(): React.JSX.Element {
             >
               {p.id === config.activePromptId ? <span className="prompt-list__active-dot" /> : null}
               <span className="prompt-list__name">{p.name}</span>
+              {index < 6 ? <kbd className="prompt-list__shortcut">{shortcut}{index + 1}</kbd> : null}
             </button>
           ))}
           <button className="prov-list__add" onClick={() => void addNew()}>
@@ -131,6 +144,12 @@ export function PromptsSection(): React.JSX.Element {
               )}
               <Button size="sm" onClick={() => void duplicate()}>
                 {t('prompts.duplicate')}
+              </Button>
+              <Button size="sm" disabled={editing === config.prompts[0]} onClick={() => move(-1)}>
+                {t('prompts.moveUp')}
+              </Button>
+              <Button size="sm" disabled={editing === config.prompts.at(-1)} onClick={() => move(1)}>
+                {t('prompts.moveDown')}
               </Button>
               {modified ? (
                 <Button size="sm" onClick={restore}>

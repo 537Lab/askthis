@@ -74,3 +74,16 @@ test('complete fences, inline examples and longer outer fences keep their origin
   const md = formatHistoryAsMarkdown([{ ts: 1, question, answer }])
   assert.ok(md.endsWith(`**Q:**\n\n${question}\n\n**A:**\n\n${answer}\n\n---\n`))
 })
+
+test('conversation markdown omits export metadata and separates fenced turns', () => {
+  const { formatConversationAsMarkdown, formatHistoryAsMarkdown } = loadSource('src/renderer/src/shared/history-export.ts')
+  assert.equal(formatConversationAsMarkdown([]), '')
+  assert.equal(formatConversationAsMarkdown([{ q: 'Q', a: 'A' }]), '**Q:**\n\nQ\n\n**A:**\n\nA')
+  const turns = [{ q: '~~~\nQ', a: '~~~\nA', incomplete: true }, { q: 'More?', a: 'Yes' }]
+  const md = formatConversationAsMarkdown(turns)
+  assert.equal(md, [
+    '### Turn 1', '**Q:**', '~~~\nQ\n~~~', '**A:**', '~~~\nA\n~~~',
+    '> Answer may be incomplete.', '---', '### Turn 2', '**Q:**', 'More?', '**A:**', 'Yes'
+  ].join('\n\n'))
+  assert.ok(formatHistoryAsMarkdown([{ ts: 1, question: 'Q', turns }]).includes(md))
+})

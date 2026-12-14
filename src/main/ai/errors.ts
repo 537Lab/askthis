@@ -23,7 +23,10 @@ export function classifyAIError(
   if (status === 404) {
     return { code: 'ENDPOINT_OR_MODEL_NOT_FOUND', retryable: false }
   }
-  if (apiCode === 'insufficient_quota') {
+  if (apiCode === 'authentication_error' || apiCode === 'permission_error') {
+    return { code: 'AUTH_FAILED', retryable: false }
+  }
+  if (apiCode === 'insufficient_quota' || apiCode === 'billing_error' || apiCode === 'credit_balance_too_low') {
     return { code: 'INSUFFICIENT_QUOTA', retryable: false }
   }
   if (status === 429) {

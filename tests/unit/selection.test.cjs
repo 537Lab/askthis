@@ -13,7 +13,7 @@ class ClipboardItem {
   }
 }
 
-function selectionHarness({ probe = 'ASKTHIS_EMPTY', platform = 'darwin', sessionType = 'wayland', oldText = 'old clipboard', oldData = { 'text/plain': oldText }, copiedText, copyError = false, copyResult, snapshotError = false } = {}) {
+function selectionHarness({ probe = 'ASKTHIS_EMPTY', platform = 'darwin', sessionType = 'wayland', primary = {}, oldText = 'old clipboard', oldData = { 'text/plain': oldText }, copiedText, copyError = false, copyResult, snapshotError = false } = {}) {
   const commands = []
   const writes = []
   let text = oldText
@@ -23,7 +23,13 @@ function selectionHarness({ probe = 'ASKTHIS_EMPTY', platform = 'darwin', sessio
   const warnings = []
   const execFile = (file, args, options, callback) => {
     const script = args.join(' ')
-    commands.push(script)
+    if (platform === 'linux') {
+      commands.push([file, script, options.timeout])
+      if (file !== 'xdotool') {
+        if (!(file in primary)) return callback(new Error('ENOENT'))
+        return callback(null, primary[file], '')
+      }
+    } else commands.push(script)
     const copy = script.includes('keystroke "c"') || file === 'xdotool' || script.includes('keybd_event')
     if (copy && copiedText !== undefined) {
       text = copiedText
@@ -257,3 +263,45 @@ for (const platform of ['win32', 'linux']) {
     assert.equal(h.text, 'same text')
   })
 }
+
+const wlPaste = ['wl-paste', '--primary --no-newline', 1200]
+const xclip = ['xclip', '-o -selection primary', 1200]
+const xsel = ['xsel', '-o -p', 1200]
+
+for (const [name, sessionType, primary, commands, expected] of [
+  ['Wayland selection', 'wayland', { 'wl-paste': ' selected\n' }, [wlPaste], 'selected'],
+  ['Wayland empty', 'wayland', { 'wl-paste': '  \n' }, [wlPaste], ''],
+  ['Wayland missing wl-paste', 'wayland', {}, [wlPaste], ''],
+  ['X11 xclip', 'x11', { xclip: ' first ', xsel: 'second' }, [xclip], 'first'],
+  ['X11 missing xclip', 'x11', { xsel: ' second ' }, [xclip, xsel], 'second'],
+  ['X11 empty xclip', 'x11', { xclip: ' ', xsel: 'second' }, [xclip, xsel], 'second']
+]) {
+  test(`${name} leaves the regular clipboard untouched`, async () => {
+    const h = selectionHarness({ platform: 'linux', sessionType, primary })
+    const result = await h.captureText('auto')
+    assert.equal(result.text, expected)
+    assert.equal(result.source, expected ? 'selection' : 'none')
+    assert.deepEqual(h.commands, commands)
+    assert.equal(h.reads, 0)
+    assert.equal(h.snapshots, 0)
+    assert.deepEqual(h.writes, [])
+    assert.equal(h.text, 'old clipboard')
+  })
+}
+
+test('X11 empty primary falls back to copy and restores clipboard', async () => {
+  const h = selectionHarness({ platform: 'linux', sessionType: 'x11', primary: { xclip: '', xsel: ' ' }, copiedText: 'fresh' })
+  const result = await h.captureText('auto')
+  assert.equal(result.text, 'fresh')
+  assert.equal(result.source, 'selection')
+  assert.deepEqual(h.commands, [xclip, xsel, ['xdotool', 'key --clearmodifiers ctrl+c', 1500]])
+  assert.deepEqual(h.writes, ['old clipboard'])
+})
+
+test('X11 missing primary tools and failed snapshot abort before xdotool', async () => {
+  const h = selectionHarness({ platform: 'linux', sessionType: 'x11', snapshotError: true })
+  assert.equal((await h.captureText('auto')).source, 'none')
+  assert.deepEqual(h.commands, [xclip, xsel])
+  assert.equal(h.snapshots, 1)
+  assert.equal(h.text, 'old clipboard')
+})

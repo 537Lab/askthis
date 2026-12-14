@@ -1,5 +1,5 @@
 import { marked } from 'marked'
-import type { HistoryEntry } from '@shared/types'
+import type { HistoryEntry, HistoryTurn } from '@shared/types'
 
 export function getHistoryExportEntries(
   visibleEntries: HistoryEntry[],
@@ -17,6 +17,17 @@ export function closeOpenFence(text: string): string {
   const last = marked.lexer(text + '\n\n---').at(-1)
   const fence = last?.type === 'code' && /^ {0,3}(`{3,}|~{3,})/.exec(last.raw)?.[1]
   return fence ? text + (text.endsWith('\n') ? '' : '\n') + fence : text
+}
+
+export function formatConversationAsMarkdown(turns: readonly HistoryTurn[]): string {
+  return turns.map((turn, i) => {
+    const parts: string[] = []
+    if (turns.length > 1) parts.push(`### Turn ${i + 1}`)
+    if (turn.q) parts.push('**Q:**', closeOpenFence(turn.q))
+    if (turn.a) parts.push('**A:**', closeOpenFence(turn.a))
+    if (turn.incomplete) parts.push('> Answer may be incomplete.')
+    return parts.join('\n\n')
+  }).join('\n\n---\n\n')
 }
 
 /**
@@ -42,20 +53,7 @@ export function formatHistoryAsMarkdown(entries: HistoryEntry[]): string {
         ? entry.turns
         : [{ q: entry.question, a: entry.answer }]
 
-    for (let i = 0; i < turns.length; i++) {
-      const turn = turns[i]
-      if (turns.length > 1) {
-        lines.push(`### Turn ${i + 1}`, '')
-      }
-      if (turn.q) {
-        lines.push('**Q:**', '', closeOpenFence(turn.q), '')
-      }
-      if (turn.a) {
-        lines.push('**A:**', '', closeOpenFence(turn.a), '')
-        if (turn.incomplete) lines.push('> Answer may be incomplete.', '')
-      }
-    }
-    lines.push('---', '')
+    lines.push(formatConversationAsMarkdown(turns), '', '---', '')
   }
 
   return lines.join('\n')

@@ -62,6 +62,7 @@ html, body { background: transparent; overflow: hidden; }
 }
 .switcher__chip:hover { background: var(--bg-hover); color: var(--text); }
 .switcher__chip--active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); font-weight: 600; }
+.switcher__filter { font-size: 12px; padding: 5px 8px; }
 .switcher__select { font-size: 12px; padding: 5px 28px 5px 8px; }
 .switcher__segments { flex: 1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
 .switcher__seg {
@@ -105,6 +106,7 @@ html, body { background: transparent; overflow: hidden; }
 /* Allow for the first row's text and cell padding while only the header is visible. */
 .turn__a:has(+ .cursor) > table:last-child:not(:has(td)) { padding-bottom: 2em; }
 .turn__action { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 4px 7px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.turn__actions:has(.turn__action--thread) { flex-wrap: wrap; }
 .turn__action:hover { color: var(--text); background: var(--bg-hover); }
 .turn__time { margin-left: auto; overflow: hidden; text-overflow: ellipsis; font-size: 10px; font-variant-numeric: tabular-nums; }
 @media (max-width: 380px) {

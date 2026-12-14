@@ -685,3 +685,78 @@ test('failed retry shows the previous answer with one retry action and a localiz
   assert.equal(h.inTree(rendered, (el) => el.props?.['aria-label'] === 'popup.regenerate'), null)
   assert.ok(h.find((el) => el.props?.children === 'popup.retry'))
 })
+
+test('Cmd/Ctrl+K toggles the switcher and restores focus without reacting to IME, modifiers or repeat', async () => {
+  const h = popupHarness({ config: { providers: [] } })
+  h.effects.forEach((effect) => effect())
+  h.find((el) => el.props?.['aria-expanded'] === false).props.ref.current = { focus: () => h.calls.push('focus') }
+  const toggle = async (flags) => {
+    await h.listeners.keydown({ key: 'k', metaKey: true, preventDefault() {}, ...flags })
+    h.render()
+    return !!h.find((el) => el.type?.name === 'QuickSwitcher')
+  }
+  for (const flags of [{ shiftKey: true }, { altKey: true }, { isComposing: true }, { keyCode: 229 }, { repeat: true }]) {
+    assert.equal(await toggle(flags), false)
+  }
+  assert.equal(await toggle({}), true)
+  assert.equal(await toggle({ repeat: true }), true)
+  assert.equal(await toggle({ metaKey: false, ctrlKey: true }), false)
+  assert.deepEqual(h.calls, ['focus'])
+})
+
+test('switcher focuses and filters across providers only above eight total models', () => {
+  for (const count of [8, 9]) {
+    const providers = [
+      { id: 'one', name: 'A', models: Array.from({ length: count - 1 }, (_, i) => ({ id: 'm' + i })) },
+      { id: 'two', name: 'B', models: [{ id: 'unique' }] }
+    ]
+    const h = popupHarness({ config: { providers, activeProviderId: 'one', activeModelId: 'm0' } })
+    h.find((el) => el.props?.['aria-expanded'] === false).props.onClick()
+    h.render()
+    const render = h.mount(h.find((el) => el.type?.name === 'QuickSwitcher'))
+    const index = h.effects.length
+    const tree = render()
+    const input = h.inTree(tree, (el) => el.type === 'input')
+    if (count === 8) { assert.equal(input, null); continue }
+    assert.equal(input.props['aria-label'], 'popup.switcher.filterModels')
+    h.inTree(tree, (el) => el.props?.role === 'dialog').props.ref.current = {
+      querySelector: (selector) => selector === 'input' ? { focus: () => h.calls.push('focus') } : null
+    }
+    h.effects[index]()
+    assert.deepEqual(h.calls, ['focus'])
+    for (const value of [' TWO ', 'niQU']) {
+      input.props.onChange({ target: { value } })
+      const filtered = render()
+      assert.ok(h.inTree(filtered, (el) => el.type === 'option' && el.props.value === 'two::unique'))
+      assert.equal(h.inTree(filtered, (el) => el.type === 'optgroup' && el.props.label === 'A'), null)
+    }
+    input.props.onChange({ target: { value: 'none' } })
+    assert.ok(h.inTree(render(), (el) => el.type === 'option' && el.props.disabled && el.props.children === 'popup.switcher.noMatch'))
+  }
+})
+
+test('only the last multi-turn answer offers copy thread, matching Cmd/Ctrl+Alt+C Markdown', async () => {
+  const turns = [{ q: 'Q1', a: 'A1' }, { q: 'Q2', a: 'A2', incomplete: true }]
+  const expected = '### Turn 1\n\n**Q:**\n\nQ1\n\n**A:**\n\nA1\n\n---\n\n### Turn 2\n\n**Q:**\n\nQ2\n\n**A:**\n\nA2\n\n> Answer may be incomplete.'
+  for (const count of [1, 2]) {
+    const h = popupHarness({ turns: turns.slice(0, count), status: 'done' })
+    h.effects.forEach((effect) => effect())
+    const shortcut = (flags) => h.listeners.keydown({ key: 'c', altKey: true, ctrlKey: true, preventDefault() {}, ...flags })
+    await shortcut({ repeat: true })
+    await shortcut({ getModifierState: () => true })
+    assert.deepEqual(h.calls, [])
+    await shortcut({})
+    await shortcut({ ctrlKey: false, metaKey: true, key: '\u00e7', code: 'KeyC' })
+    h.render()
+    assert.deepEqual(h.calls, count === 1 ? [] : [['copy', expected], ['copy', expected]])
+    for (const turn of h.state.turns) {
+      const render = h.mount(h.find((el) => el.type?.name === 'TurnView' && el.props.turn === turn))
+      const button = () => h.inTree(render(), (el) => el.props?.['aria-label'] === 'popup.copyConversation')
+      if (turn === turns[0]) { assert.equal(button(), null); continue }
+      await button().props.onClick()
+      assert.equal(h.calls.length, 3)
+      assert.deepEqual(h.calls.at(-1), ['copy', expected])
+      assert.equal(button().props.children[1].props.children, 'popup.conversationCopied')
+    }
+  }
+})

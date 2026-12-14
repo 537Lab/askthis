@@ -389,6 +389,14 @@ body.is-mac .sidebar {
   background: var(--bg-softer);
 }
 
+.prompt-list__shortcut {
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-2);
+  font: 11px system-ui;
+}
+
 .prompt-list__active-dot {
   flex: none;
   width: 7px;

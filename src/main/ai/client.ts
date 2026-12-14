@@ -164,6 +164,11 @@ export async function fetchModels(
 
 /* ============================== OpenAI-compatible streaming ============================== */
 
+const STREAM_USAGE_HOSTS = new Set([
+  'api.openai.com', 'api.deepseek.com', 'generativelanguage.googleapis.com', 'openrouter.ai',
+  'api.moonshot.cn', 'open.bigmodel.cn', 'api.siliconflow.cn', 'api.x.ai'
+])
+
 async function streamOpenAICompatible(opts: StreamOptions, signal: AbortSignal): Promise<StreamResult> {
   const { provider, apiKey, model, messages, reasoningLevel, temperature, maxTokens } = opts
 
@@ -171,6 +176,7 @@ async function streamOpenAICompatible(opts: StreamOptions, signal: AbortSignal):
     model,
     messages: messages.map((m) => ({ role: m.role, content: m.content })),
     stream: true,
+    ...(STREAM_USAGE_HOSTS.has(hostOf(provider.baseUrl)) ? { stream_options: { include_usage: true } } : {}),
     ...(temperature != null ? { temperature } : {}),
     ...maxTokensField(provider, maxTokens)
   }
@@ -283,14 +289,18 @@ async function streamAnthropic(opts: StreamOptions, signal: AbortSignal): Promis
       const payload = data.trim()
       if (!payload) continue
       const json = parseStreamEvent(payload, provider)
-      switch (json.type) {
-        case 'message_start': {
-          const u = json.message?.usage
-          if (u) {
-            usage.promptTokens = u.input_tokens
-          }
-          break
+      const u = json.type === 'message_start' ? json.message?.usage : json.usage
+      if (u) {
+        if ((json.type === 'message_start' || json.type === 'message') &&
+            (u.input_tokens != null || u.cache_read_input_tokens != null || u.cache_creation_input_tokens != null)) {
+          usage.promptTokens = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
         }
+        if (u.output_tokens != null) usage.completionTokens = u.output_tokens
+        if (usage.promptTokens != null || usage.completionTokens != null) {
+          usage.totalTokens = (usage.promptTokens ?? 0) + (usage.completionTokens ?? 0)
+        }
+      }
+      switch (json.type) {
         case 'content_block_delta':
           emitBlock(json.delta)
           break
@@ -300,9 +310,7 @@ async function streamAnthropic(opts: StreamOptions, signal: AbortSignal): Promis
           if (full) {
             if (!Array.isArray(json.content)) throw new AIError('Invalid model response')
             for (const block of json.content) emitBlock(block)
-            if (json.usage) usage.promptTokens = json.usage.input_tokens
           }
-          if (json.usage) usage.completionTokens = json.usage.output_tokens
           const reason = full ? json.stop_reason : json.delta?.stop_reason
           if (reason) sawStopMarker = true
           if (reason === 'max_tokens') hitTokenLimit = true

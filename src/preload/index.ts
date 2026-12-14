@@ -71,6 +71,7 @@ const settingsApi: SettingsApi = {
   },
   app: {
     ...appCommon,
+    checkUpdates: () => ipcRenderer.invoke(IPC.AppCheckUpdates),
     shortcutStatus: () => ipcRenderer.invoke(IPC.AppShortcutStatus)
   },
   history: {
@@ -78,6 +79,7 @@ const settingsApi: SettingsApi = {
     onChanged: (cb) => subscribe<void>(IPC.HistoryChanged, cb),
     reopen: (id: string): Promise<boolean> => ipcRenderer.invoke(IPC.HistoryReopen, id),
     delete: (id: string): Promise<void> => ipcRenderer.invoke(IPC.HistoryDelete, id),
+    deleteMany: (ids: string[]): Promise<number> => ipcRenderer.invoke(IPC.HistoryDeleteMany, ids),
     clear: (): Promise<void> => ipcRenderer.invoke(IPC.HistoryClear)
   }
 }

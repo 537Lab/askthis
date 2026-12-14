@@ -182,9 +182,19 @@ async function readSelectedWindows(): Promise<string | null> {
 /* ------------------------------ Linux (best effort) ------------------------------ */
 
 async function readSelectedLinux(): Promise<string | null> {
-  // X11 synthetic copy is unavailable on Wayland. Only captureText may read
-  // existing clipboard contents, and only after an explicit user opt-in.
-  if (process.env.XDG_SESSION_TYPE === 'wayland') return null
+  const wayland = process.env.XDG_SESSION_TYPE === 'wayland'
+  const readers = wayland
+    ? [['wl-paste', '--primary', '--no-newline']]
+    : [['xclip', '-o', '-selection', 'primary'], ['xsel', '-o', '-p']]
+
+  for (const [command, ...args] of readers) {
+    const result = await pExecFile(command, args, { timeout: 1200 }).catch(() => null)
+    const text = result?.stdout.trim()
+    if (text) return text
+  }
+
+  // Only captureText may read the regular clipboard on Wayland, after user opt-in.
+  if (wayland) return null
   try {
     return await readViaCopy(async () => {
       await pExecFile('xdotool', ['key', '--clearmodifiers', 'ctrl+c'], { timeout: 1500 })

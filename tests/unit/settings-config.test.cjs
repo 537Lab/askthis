@@ -626,3 +626,80 @@ test('model replies and diagnostics keep dollar signs in both interface language
   assert.equal(t('zh-CN', 'providers.test.okSample', { ms: 7, sample }), '连接正常（7 ms）：' + sample)
   assert.equal(t('en-US', 'providers.test.fail', { msg: sample }), 'Failed: ' + sample)
 })
+
+test('prompt moves use the latest order and keep shortcuts on the first six slots', async () => {
+  const h = componentHarness('src/renderer/src/settings/sections/Prompts.tsx')
+  const initial = config()
+  const prompts = Array.from({ length: 7 }, (_, i) => ({ ...initial.prompts[0], id: String(i) }))
+  h.store.getState().receive({ ...initial, prompts, activePromptId: '6' })
+  const render = () => h.render(h.module.PromptsSection)
+  const move = direction => named(render(), 'Button', el => el.props.children === 'prompts.move' + direction)
+  const badge = id => find(find(render(), el => el.key === id && el.type === 'button'), el => el.type === 'kbd')
+  assert.equal(move('Down').props.disabled, true)
+  assert.equal(badge('6'), null)
+  assert.equal(badge('5').props.children.join(''), '⌘6')
+  const up = move('Up').props.onClick
+  up()
+  up()
+  await flush()
+  assert.deepEqual(Array.from(h.store.getState().config.prompts, p => p.id), ['0', '1', '2', '3', '6', '4', '5'])
+  assert.equal(badge('6').props.children.join(''), '⌘5')
+  move('Down').props.onClick()
+  await flush()
+  h.navigator.platform = 'Win32'
+  assert.equal(badge('6').props.children.join(''), '^6')
+  find(render(), el => el.key === '0' && el.type === 'button').props.onClick()
+  assert.equal(move('Up').props.disabled, true)
+})
+
+test('history batch deletion preserves failed selection and clears it on retry', async () => {
+  const { render, api } = await historyHarness({ deleteMany: async () => { throw new Error('disk full') } })
+  const remove = () => named(render(), 'ConfirmButton', el => el.props.label === 'history.deleteSelected')
+  named(render(), 'Button', el => el.props.children === 'history.select').props.onClick()
+  assert.equal(remove().props.disabled, true)
+  named(render(), 'Button', el => el.props.children === 'history.selectAllFiltered').props.onClick()
+  await remove().props.onConfirm()
+  assert.equal(alertIn(render()).props.children, 'history.deleteFailed')
+  assert.equal(remove().props.disabled, false)
+  let deleted
+  api.deleteMany = async ids => { deleted = ids; return ids.length }
+  await remove().props.onConfirm()
+  assert.deepEqual([...deleted], ['a', 'b'])
+  assert.equal(alertIn(render()), null)
+  assert.equal(remove().props.disabled, true)
+})
+
+test('history find selects search on Cmd/Ctrl+F outside IME and unregisters on unmount', () => {
+  const h = componentHarness('src/renderer/src/settings/sections/History.tsx')
+  const calls = []
+  let listener
+  h.window.api.history = { onChanged: () => () => {}, list: async () => [] }
+  h.window.clearTimeout = () => {}
+  h.window.addEventListener = (type, fn) => { if (type === 'keydown') listener = fn }
+  h.window.removeEventListener = (type, fn) => { if (type === 'keydown' && fn === listener) listener = null }
+  const search = find(h.render(h.module.HistorySection), el => el.props?.type === 'search')
+  search.props.ref.current = { focus: () => calls.push('focus'), select: () => calls.push('select') }
+  const unmount = h.effects[0]()
+  const press = opts => listener({ key: 'f', preventDefault: () => calls.push('prevent'), ...opts })
+  press({})
+  press({ metaKey: true, isComposing: true })
+  press({ ctrlKey: true, keyCode: 229 })
+  press({ ctrlKey: true, shiftKey: true })
+  assert.deepEqual(calls, [])
+  press({ metaKey: true })
+  press({ ctrlKey: true })
+  assert.deepEqual(calls, ['prevent', 'focus', 'select', 'prevent', 'focus', 'select'])
+  unmount()
+  assert.equal(listener, null)
+})
+
+test('history Copy Q&A includes the question and gives separate feedback', async () => {
+  const { render, navigator } = await historyHarness()
+  let copied
+  navigator.clipboard = { writeText: async value => { copied = value } }
+  named(render(), 'Button', el => el.props.children?.props?.children === 'history.copyQA').props.onClick()
+  await flush()
+  assert.equal(copied, '**Q:**\n\nalpha\n\n**A:**\n\nfirst')
+  assert.ok(find(render(), el => el.props?.children === 'popup.copied'))
+  assert.ok(find(render(), el => el.props?.children === 'history.copyAnswer'))
+})

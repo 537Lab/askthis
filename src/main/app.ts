@@ -5,6 +5,7 @@ import { resolveLocale, t, type UiLocale } from '@shared/i18n'
 import type { ActivatePayload, AppConfig, HistoryEntry, PlatformInfo, QueryEvent } from '@shared/types'
 import { ConfigStore, type ConfigPatch } from './store'
 import { HistoryStore } from './services/history'
+import { checkLatestRelease } from './services/updater'
 import { QuerySession } from './services/session'
 import { captureText, type CaptureResult } from './services/selection'
 import {
@@ -476,6 +477,13 @@ export class AskThisApp {
       if (!this.guardSender(e, 'settings')) return
       if (typeof id === 'string' && id && this.history.remove(id)) this.session?.forgetHistory(id)
     })
+    ipcMain.handle(IPC.HistoryDeleteMany, (e, ids: unknown) => {
+      if (!this.guardSender(e, 'settings')) return 0
+      if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string' && id.length > 0)) return 0
+      const removed = this.history.removeMany(ids)
+      for (const id of removed) this.session?.forgetHistory(id)
+      return removed.length
+    })
     ipcMain.handle(IPC.HistoryClear, (e) => {
       if (!this.guardSender(e, 'settings')) return
       this.history.clear()
@@ -573,6 +581,10 @@ export class AskThisApp {
       if (!this.guardSender(e)) return
       app.relaunch()
       app.exit(0)
+    })
+    ipcMain.handle(IPC.AppCheckUpdates, (e) => {
+      if (!this.guardSender(e, 'settings')) return { ok: false, status: 'error', currentVersion: app.getVersion(), error: 'blocked' }
+      return checkLatestRelease(app.getVersion())
     })
     ipcMain.handle(IPC.AppPlatformInfo, (e): PlatformInfo => {
       if (!this.guardSender(e)) {

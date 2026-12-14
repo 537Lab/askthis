@@ -151,8 +151,11 @@ export function InteractionSection(): React.JSX.Element {
 
 /* ============================== accelerator recording ============================== */
 
-function buildAccelerator(e: KeyboardEvent): string | null {
-  const isMac = navigator.platform.toLowerCase().includes('mac')
+export function buildAccelerator(
+  e: KeyboardEvent,
+  isMac = navigator.platform.toLowerCase().includes('mac')
+): string | null {
+  if (e.isComposing || e.keyCode === 229) return null
   const mods: string[] = []
 
   if (isMac) {
@@ -174,12 +177,22 @@ function buildAccelerator(e: KeyboardEvent): string | null {
 function keyName(e: KeyboardEvent): string | null {
   const k = e.key
   if (k === 'Shift' || k === 'Control' || k === 'Alt' || k === 'Meta') return null
+  // Option can produce a symbol or a dead key. Electron needs ASCII accelerator tokens.
+  if (e.altKey || k === 'Dead' || (k.length === 1 && k.charCodeAt(0) > 127)) {
+    const code = e.code
+    if (/^(Key[A-Z]|Digit[0-9])$/.test(code)) return code.slice(-1)
+    if (/^(Space|F([1-9]|1[0-9]|2[0-4]))$/.test(code)) return code
+    const punctuation: Record<string, string> = {
+      Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\',
+      Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backquote: '`'
+    }
+    if (Object.hasOwn(punctuation, code)) return punctuation[code]
+  }
   if (k === ' ') return 'Space'
   if (k === 'Enter') return 'Return'
   if (/^F\d{1,2}$/.test(k)) return k
   if (k.length === 1) {
-    const upper = k.toUpperCase()
-    if (/[A-Z0-9]/.test(upper)) return upper
+    if (/[a-zA-Z0-9]/.test(k)) return k.toUpperCase()
     const punct: Record<string, string> = {
       ',': 'Comma',
       '.': 'Period',

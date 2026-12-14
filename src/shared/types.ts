@@ -202,6 +202,17 @@ export interface FetchModelsResult {
   message?: string
 }
 
+export interface UpdateCheckResult {
+  ok: boolean
+  status: 'up-to-date' | 'update-available' | 'error'
+  currentVersion: string
+  latestVersion?: string
+  releaseUrl?: string
+  releaseName?: string
+  publishedAt?: string
+  error?: string
+}
+
 export interface PlatformInfo {
   platform: NodeJS.Platform
   arch: string

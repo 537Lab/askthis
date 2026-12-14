@@ -1,9 +1,22 @@
-// After npm run build, run: npx electron tests/streaming_markdown.cjs
+// After npm run build, run: node tests/streaming_markdown.cjs
 // Use Chromium's real DOM selection and scrolling, with no global hotkeys or system clipboard.
 const { app, BrowserWindow, ipcMain } = require('electron')
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { once } = require('node:events')
+
+if (!process.versions.electron) {
+  const fs = require('node:fs')
+  const profile = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'askthis-stream-'))
+  try {
+    require('node:child_process').execFileSync(require('electron'), ['--user-data-dir=' + profile, __filename], {
+      stdio: 'inherit', timeout: 45000
+    })
+  } finally {
+    fs.rmSync(profile, { recursive: true, force: true })
+  }
+  return
+}
 
 app.dock?.hide()
 app.whenReady().then(async () => {

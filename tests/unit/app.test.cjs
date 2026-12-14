@@ -240,6 +240,43 @@ test('shutdown clears the popup monitor and prevents further hotkey opens', asyn
   assert.ok(!h.calls.includes('popup'))
 })
 
+test('only settings can request updates or delete history in bulk', async () => {
+  const handlers = {}
+  const checked = [], batches = [], forgotten = []
+  const { AskThisApp } = loadSource('src/main/app.ts', {
+    electron: {
+      app: { getVersion: () => '0.5.0' },
+      ipcMain: { handle: (channel, fn) => { handlers[channel] = fn }, on: () => {} }
+    },
+    './services/updater': { checkLatestRelease: async currentVersion => {
+      checked.push(currentVersion)
+      return { ok: true, status: 'up-to-date', currentVersion }
+    } },
+    './utils/paths': { isTrustedRendererUrl: (url, page) => url === `file:///app/${page}.html` },
+    './windows/popup': {}, './windows/settings': {}, './tray': {}, './ai/client': {}
+  })
+  const app = Object.create(AskThisApp.prototype)
+  app.history = { removeMany: ids => { batches.push(ids); return ['a', 'b'] } }
+  app.session = { forgetHistory: id => forgotten.push(id) }
+  app.setupIpc()
+  const popup = { senderFrame: { url: 'file:///app/popup.html' } }
+  const settings = { senderFrame: { url: 'file:///app/settings.html' } }
+  const check = handlers['app:check-updates']
+  const remove = handlers['history:delete-many']
+  assert.equal((await check(popup)).ok, false)
+  assert.deepEqual(checked, [])
+  assert.equal((await check(settings)).status, 'up-to-date')
+  assert.deepEqual(checked, ['0.5.0'])
+  assert.equal(remove(popup, ['a']), 0)
+  for (const bad of [null, 'a', ['a', 1], ['a', '']]) assert.equal(remove(settings, bad), 0)
+  assert.deepEqual(batches, [])
+  assert.deepEqual(forgotten, [])
+  const ids = ['a', 'missing', 'b', 'a']
+  assert.equal(remove(settings, ids), 2)
+  assert.deepEqual(batches, [ids])
+  assert.deepEqual(forgotten, ['a', 'b'])
+})
+
 test('PopupQuickSwitch enforces sender guard and strict whitelist and can trigger requery', () => {
   const handlers = {}
   const patched = []

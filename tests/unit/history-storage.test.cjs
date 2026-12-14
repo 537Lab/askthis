@@ -20,6 +20,7 @@ for (const [operation, mutate] of Object.entries({
   add: (history) => history.add(second, 1),
   update: (history) => history.upsertBySession({ ...first, id: 'changed', answer: 'new' }, 2),
   delete: (history) => history.remove(first.id),
+  batchDelete: (history) => history.removeMany([first.id, second.id]),
   clear: (history) => history.clear()
 })) {
   test(`failed history ${operation} keeps the last saved state and publishes no change`, (t) => {
@@ -87,7 +88,34 @@ test('invalid JSON is preserved on automatic saves and can be explicitly cleared
   const history = new HistoryStore(dir)
   assert.throws(() => history.list(), /Invalid history.json/)
   assert.throws(() => history.upsertBySession(second, 2), /Invalid history.json/)
+  assert.throws(() => history.removeMany([first.id]), /Invalid history.json/)
   assert.equal(fs.readFileSync(file, 'utf8'), truncated)
   history.clear()
   assert.equal(new HistoryStore(dir).list().length, 0)
+})
+
+test('batch delete commits once and ignores duplicate or missing IDs', (t) => {
+  const dir = tempDir(t)
+  const file = path.join(dir, 'history.json')
+  const keep = { ...first, id: 'keep' }
+  fs.writeFileSync(file, JSON.stringify([second, keep, first]))
+  let writes = 0
+  const { HistoryStore } = loadSource('src/main/services/history.ts', {
+    'node:fs': { ...fs, renameSync(...args) {
+      writes++
+      fs.renameSync(...args)
+    } }
+  })
+  const history = new HistoryStore(dir)
+  let changes = 0
+  history.onChange(() => {
+    changes++
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), [keep])
+    assert.deepEqual(Array.from(history.list(), row => row.id), ['keep'])
+  })
+  assert.deepEqual([...history.removeMany(['one', 'missing', 'two', 'one'])], ['two', 'one'])
+  assert.deepEqual([...history.removeMany(['two'])], [])
+  assert.deepEqual([...history.removeMany([])], [])
+  assert.equal(changes, 1)
+  assert.equal(writes, 1)
 })

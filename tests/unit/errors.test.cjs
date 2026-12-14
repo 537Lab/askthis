@@ -111,3 +111,16 @@ test('QuerySession retries transient 503 once when no delta received, never retr
   assert.equal(partialAttempts, 1, 'must not retry after partial delta')
   assert.equal(events2.find((e) => e.type === 'error').message, 'UPSTREAM_UNAVAILABLE')
 })
+
+test('Anthropic auth and billing failures without HTTP status never retry', () => {
+  const { classifyAIError } = loadSource('src/main/ai/errors.ts')
+  for (const [apiCode, code] of Object.entries({
+    authentication_error: 'AUTH_FAILED',
+    permission_error: 'AUTH_FAILED',
+    billing_error: 'INSUFFICIENT_QUOTA',
+    credit_balance_too_low: 'INSUFFICIENT_QUOTA'
+  })) {
+    const result = classifyAIError(undefined, 'network', 'https://api.anthropic.com', apiCode)
+    assert.deepEqual({ ...result }, { code, retryable: false })
+  }
+})

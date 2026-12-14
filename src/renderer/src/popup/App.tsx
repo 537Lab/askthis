@@ -3,7 +3,7 @@ import { localizeError, resolveLocale } from '@shared/i18n'
 import { usePopupStore, type PopupStatus, type Turn } from './state'
 import { LocaleProvider, useT, Button, IconButton, Spinner } from '../shared/ui'
 import { CloseIcon, CopyIcon, CheckIcon, MessageIcon, StopIcon, LockIcon, LogoIcon, RefreshIcon, GearIcon, PinIcon } from '../shared/icons'
-import { closeOpenFence } from '../shared/history-export'
+import { closeOpenFence, formatConversationAsMarkdown } from '../shared/history-export'
 import { Markdown } from '../shared/markdown'
 import type { CaptureSource, PublicConfig, ReasoningLevel } from '@shared/types'
 
@@ -66,7 +66,7 @@ function PopupCard(): React.JSX.Element {
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [pinned, setPinned] = useState(false)
   const [actionError, setActionError] = useState('')
-  const [copyNotice, setCopyNotice] = useState<'popup.latestCopied' | 'popup.partialCopied'>()
+  const [copyNotice, setCopyNotice] = useState<'popup.latestCopied' | 'popup.partialCopied' | 'popup.conversationCopied'>()
   const busy = store.status === 'waiting' || store.status === 'streaming'
   const hasTurns = store.turns.length > 0
   const cfg = store.config
@@ -182,8 +182,19 @@ function PopupCard(): React.JSX.Element {
         return
       }
       const mod = e.metaKey || e.ctrlKey
-      if (!mod || e.altKey) return
-      if (e.repeat && (['r', 'p', ',', '0'].includes(e.key.toLowerCase()) || /^[1-6]$/.test(e.key) || (e.shiftKey && e.key.toLowerCase() === 'c' && keyContextRef.current.lastAnswer))) {
+      if (!mod) return
+      if (!e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k' && usePopupStore.getState().config) {
+        e.preventDefault()
+        if (e.repeat) return
+        if (keyContextRef.current.switcherOpen) closeSwitcher()
+        else setSwitcherOpen(true)
+        return
+      }
+      const { turns } = usePopupStore.getState()
+      const copyThread = e.altKey && !e.shiftKey && (e.metaKey || !e.getModifierState?.('AltGraph')) &&
+        (e.key.toLowerCase() === 'c' || (e.metaKey && e.code === 'KeyC')) && turns.length > 1
+      if (e.altKey && !copyThread) return
+      if (e.repeat && (copyThread || ['r', 'p', ',', '0'].includes(e.key.toLowerCase()) || /^[1-6]$/.test(e.key) || (e.shiftKey && e.key.toLowerCase() === 'c' && keyContextRef.current.lastAnswer))) {
         e.preventDefault()
         return
       }
@@ -199,14 +210,14 @@ function PopupCard(): React.JSX.Element {
         }
         return
       }
-      if (e.shiftKey && e.key.toLowerCase() === 'c' && keyContextRef.current.lastAnswer) {
+      if (copyThread || (e.shiftKey && e.key.toLowerCase() === 'c' && keyContextRef.current.lastAnswer)) {
         e.preventDefault?.()
         setActionError('')
         const { lastAnswer, busy } = keyContextRef.current
         try {
-          await window.api.popup.copy(lastAnswer)
+          await window.api.popup.copy(copyThread ? formatConversationAsMarkdown(turns) : lastAnswer)
           window.clearTimeout(noticeTimer)
-          setCopyNotice(busy ? 'popup.partialCopied' : 'popup.latestCopied')
+          setCopyNotice(copyThread ? 'popup.conversationCopied' : busy ? 'popup.partialCopied' : 'popup.latestCopied')
           noticeTimer = window.setTimeout(() => setCopyNotice(undefined), 1600)
         } catch (error) {
           setCopyNotice(undefined)
@@ -424,9 +435,17 @@ function QuickSwitcher({
   const t = useT()
   const dialogRef = useRef<HTMLDivElement>(null)
   const switchSeq = useRef(0)
+  const [filter, setFilter] = useState('')
+  const providers = cfg.providers ?? []
+  const showFilter = providers.reduce((count, p) => count + p.models.length, 0) > 8
+  const query = showFilter ? filter.trim().toLowerCase() : ''
+  const visible = query ? providers.map((p) => ({
+    ...p,
+    models: p.models.filter((m) => [p.id, p.name, m.id].some((value) => value.toLowerCase().includes(query)))
+  })).filter((p) => p.models.length) : providers
   const [switchError, setSwitchError] = useState('')
   useEffect(() => {
-    dialogRef.current?.querySelector<HTMLElement>('button, select')?.focus()
+    dialogRef.current?.querySelector<HTMLElement>(showFilter ? 'input' : 'button, select')?.focus()
     return () => { ++switchSeq.current }
   }, [])
   const modelValue = `${cfg.activeProviderId}::${cfg.activeModelId}`
@@ -449,7 +468,7 @@ function QuickSwitcher({
       <div className="switcher" ref={dialogRef} role="dialog" aria-modal="true" aria-label={t('popup.switcher.prompt')}
         onKeyDown={(e) => {
           if (e.key !== 'Tab') return
-          const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), select:not(:disabled)'))
+          const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input, select:not(:disabled)'))
           const first = controls[0]
           const last = controls[controls.length - 1]
           if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
@@ -477,6 +496,11 @@ function QuickSwitcher({
           <label className="switcher__label" htmlFor="popup-model-select">{t('popup.switcher.model')}</label>
           <span>{t('popup.switcher.saved')}</span>
         </div>
+        {showFilter ? (
+          <input className="at-input switcher__filter" type="search" value={filter}
+            aria-label={t('popup.switcher.filterModels')} placeholder={t('popup.switcher.filterModels')}
+            onChange={(e) => setFilter(e.target.value)} />
+        ) : null}
         <select
           id="popup-model-select"
           aria-label={t('popup.switcher.model')}
@@ -489,7 +513,10 @@ function QuickSwitcher({
             apply({ providerId: raw.slice(0, idx), modelId: raw.slice(idx + 2) })
           }}
         >
-          {((cfg.providers) ?? []).map((p) => (
+          {query && !visible.some((p) => p.id === cfg.activeProviderId && p.models.some((m) => m.id === cfg.activeModelId)) ? (
+            <option value={modelValue} disabled>{visible.length ? t('popup.switcher.model') : t('popup.switcher.noMatch')}</option>
+          ) : null}
+          {visible.map((p) => (
             <optgroup key={p.id} label={p.name}>
               {p.models.length ? (
                 p.models.map((m) => (
@@ -547,12 +574,12 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
   const { q, a, reasoning, error, stopped, incomplete, elapsedMs, usage } = turn
   const isLast = status !== undefined
   const active = status === 'waiting' || status === 'streaming'
-  const [copied, setCopied] = useState<'answer' | 'qa' | null>(null)
+  const [copied, setCopied] = useState<'answer' | 'qa' | 'thread' | null>(null)
   const [copyError, setCopyError] = useState('')
   const [sourceExpanded, setSourceExpanded] = useState(false)
   const copyTimer = useRef<number | undefined>(undefined)
   const copySeq = useRef(0)
-  const copy = async (text: string, kind: 'answer' | 'qa'): Promise<void> => {
+  const copy = async (text: string, kind: 'answer' | 'qa' | 'thread'): Promise<void> => {
     const seq = ++copySeq.current
     window.clearTimeout(copyTimer.current)
     setCopied(null)
@@ -652,6 +679,13 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
           >
             {copied === 'qa' ? <CheckIcon size={12} /> : <MessageIcon size={12} />}
             <span>{copied === 'qa' ? t('popup.markdownCopied') : t('popup.copyMarkdown')}</span>
+          </button>
+        ) : null}
+        {isLast && !first ? (
+          <button className="turn__action turn__action--thread" aria-label={t('popup.copyConversation')}
+            onClick={() => copy(formatConversationAsMarkdown(usePopupStore.getState().turns), 'thread')}>
+            {copied === 'thread' ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+            <span>{copied === 'thread' ? t('popup.conversationCopied') : t('popup.copyConversation')}</span>
           </button>
         ) : null}
         {isLast && !error ? (

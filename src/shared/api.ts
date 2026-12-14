@@ -7,7 +7,8 @@ import type {
   PublicConfig,
   QueryEvent,
   SessionOverrides,
-  TestResult
+  TestResult,
+  UpdateCheckResult
 } from './types'
 
 export interface ShortcutStatus {
@@ -63,6 +64,7 @@ export interface SettingsApi {
     accessibilityStatus(): Promise<AccessibilityStatus>
     promptAccessibility(): void
     openAccessibilitySettings(): void
+    checkUpdates(): Promise<UpdateCheckResult>
     shortcutStatus(): Promise<ShortcutStatus>
   }
   history: {
@@ -70,6 +72,7 @@ export interface SettingsApi {
     onChanged(cb: () => void): () => void
     reopen(id: string): Promise<boolean>
     delete(id: string): Promise<void>
+    deleteMany(ids: string[]): Promise<number>
     clear(): Promise<void>
   }
 }

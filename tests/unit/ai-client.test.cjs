@@ -553,3 +553,39 @@ test('QuerySession retries a structured in-band overload once, preserves quota e
     if (quota) assert.equal(events.at(-1).message, 'INSUFFICIENT_QUOTA')
   }
 })
+
+test('OpenAI streaming requests usage only from exact supported hosts', async () => {
+  const hosts = ['api.openai.com', 'api.deepseek.com', 'generativelanguage.googleapis.com', 'openrouter.ai',
+    'api.moonshot.cn', 'open.bigmodel.cn', 'api.siliconflow.cn', 'api.x.ai']
+  const { streamChat } = client(async (url, init) => {
+    const body = JSON.parse(init.body)
+    if (hosts.includes(new URL(url).host)) assert.deepEqual(body.stream_options, { include_usage: true })
+    else assert.equal('stream_options' in body, false)
+    return response('data: [DONE]\n\n').res
+  })
+  for (const host of [...hosts, 'api.openai.com.example.test', 'gateway.test', 'proxy.api.x.ai']) {
+    await streamChat(options({ provider: provider('openai-compatible', 'https://' + host + '/v1') }))
+  }
+})
+
+test('Anthropic combines cached prompt tokens with cumulative output for SSE and JSON', async () => {
+  const usage = { input_tokens: 3, cache_read_input_tokens: 5, cache_creation_input_tokens: 7, output_tokens: 1 }
+  const start = { type: 'message_start', message: { usage } }
+  const delta = { type: 'message_delta', usage: { output_tokens: 4 }, delta: { stop_reason: 'end_turn' } }
+  const stream = [start, delta, { type: 'message_stop' }].map(e => 'data: ' + JSON.stringify(e) + '\n\n').join('')
+  const full = { type: 'message', content: [], stop_reason: 'end_turn', usage: { ...usage, output_tokens: 4 } }
+  for (const data of [stream, JSON.stringify(full)]) {
+    const { streamChat } = client(async () => response(data).res)
+    const result = await streamChat(options({ provider: provider('anthropic') }))
+    assert.deepEqual({ ...result.usage }, { promptTokens: 15, completionTokens: 4, totalTokens: 19 })
+  }
+})
+
+test('Anthropic totals partial usage including zero and leaves missing totals unset', async () => {
+  for (const [usage, total] of [[{ input_tokens: 0 }, 0], [{ output_tokens: 7 }, 7], [{}, undefined]]) {
+    const data = JSON.stringify({ type: 'message', content: [], stop_reason: 'end_turn', usage })
+    const { streamChat } = client(async () => response(data).res)
+    const result = await streamChat(options({ provider: provider('anthropic') }))
+    assert.equal(result.usage.totalTokens, total)
+  }
+})

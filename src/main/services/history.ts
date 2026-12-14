@@ -81,6 +81,18 @@ export class HistoryStore {
     return true
   }
 
+  removeMany(ids: readonly string[]): string[] {
+    const targets = new Set(ids)
+    const removed = new Set<string>()
+    const remaining = this.entries.filter(({ id }) => {
+      if (!targets.has(id)) return true
+      removed.add(id)
+      return false
+    })
+    if (removed.size) this.persist(remaining)
+    return [...removed]
+  }
+
   clear(): void {
     this.persist([])
   }

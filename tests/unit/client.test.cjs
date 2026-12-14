@@ -138,7 +138,7 @@ test('Anthropic streaming handles thinking + temperature exclusion and complete 
 
   assert.deepEqual(deltas, [['reasoning', 'step'], ['text', 'ok']])
   assert.equal(res.incomplete, false)
-  assert.deepEqual(JSON.parse(JSON.stringify(res.usage)), { promptTokens: 12, completionTokens: 5 })
+  assert.deepEqual(JSON.parse(JSON.stringify(res.usage)), { promptTokens: 12, completionTokens: 5, totalTokens: 17 })
 
   const sentBody = JSON.parse(h.calls[0].init.body)
   assert.deepEqual(sentBody.thinking, { type: 'adaptive' })

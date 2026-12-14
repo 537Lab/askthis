@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import type { PlatformInfo } from '@shared/types'
+import { useEffect, useRef, useState } from 'react'
+import type { PlatformInfo, UpdateCheckResult } from '@shared/types'
 import { GITHUB_URL, RELEASES_URL } from '@shared/constants'
 import { useT, Section, Row, Button } from '../../shared/ui'
 import { LogoIcon, CopyIcon, CheckIcon } from '../../shared/icons'
@@ -11,9 +11,29 @@ export function AboutSection(): React.JSX.Element {
   const [info, setInfo] = useState<PlatformInfo | null>(null)
   const [copied, setCopied] = useState(false)
 
+  const [update, setUpdate] = useState<UpdateCheckResult | { status: 'checking' | 'error' } | null>(null)
+  const mounted = useRef(false)
+
   useEffect(() => {
-    void window.api.app.platformInfo().then(setInfo)
+    mounted.current = true
+    void window.api.app.platformInfo().then((result) => {
+      if (mounted.current) setInfo(result)
+    })
+    return () => {
+      mounted.current = false
+    }
   }, [])
+
+  const checkUpdates = async (): Promise<void> => {
+    setUpdate({ status: 'checking' })
+    try {
+      const result = await window.api.app.checkUpdates()
+      if (mounted.current) setUpdate(result)
+    } catch (error) {
+      console.warn('[settings] update check failed:', error)
+      if (mounted.current) setUpdate({ status: 'error' })
+    }
+  }
 
   const copyDiagnostics = async (): Promise<void> => {
     const activeProvider = config?.providers.find((p) => p.id === config.activeProviderId)
@@ -68,9 +88,32 @@ export function AboutSection(): React.JSX.Element {
           {copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
           <span>{copied ? t('about.diagnosticsCopied') : t('about.copyDiagnostics')}</span>
         </Button>
-        <Button size="sm" variant="primary" onClick={() => window.api.app.openExternal(RELEASES_URL)}>
-          {t('about.checkUpdates')}
+        <Button size="sm" variant="primary" disabled={update?.status === 'checking'} onClick={checkUpdates}>
+          {t(update?.status === 'checking' ? 'about.checkingUpdates' : 'about.checkUpdates')}
         </Button>
+      </div>
+      <div className="about__links at-hint" role="status">
+        {update?.status === 'up-to-date' && t('about.upToDate', { version: update.currentVersion })}
+        {update?.status === 'update-available' && (
+          <>
+            {t('about.updateAvailable', { version: update.latestVersion! })}
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => window.api.app.openExternal(update.releaseUrl || RELEASES_URL)}
+            >
+              {t('about.downloadUpdate')}
+            </Button>
+          </>
+        )}
+        {update?.status === 'error' && (
+          <>
+            {t('about.updateCheckFailed')}
+            <Button size="sm" onClick={() => window.api.app.openExternal(RELEASES_URL)}>
+              GitHub Releases
+            </Button>
+          </>
+        )}
       </div>
     </div>
   )

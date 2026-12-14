@@ -3,7 +3,7 @@ import type { HistoryEntry, HistoryTurn } from '@shared/types'
 import { useT, Section, Button, ConfirmButton } from '../../shared/ui'
 import { SearchIcon, CopyIcon, CheckIcon, DownloadIcon } from '../../shared/icons'
 import { Markdown, renderSafeMarkdown } from '../../shared/markdown'
-import { closeOpenFence, formatHistoryAsMarkdown, getHistoryExportEntries } from '../../shared/history-export'
+import { closeOpenFence, formatConversationAsMarkdown, formatHistoryAsMarkdown, getHistoryExportEntries } from '../../shared/history-export'
 import { useSettingsStore } from '../store'
 
 export function HistorySection(): React.JSX.Element {
@@ -13,7 +13,7 @@ export function HistorySection(): React.JSX.Element {
   const [entries, setEntries] = useState<HistoryEntry[]>([])
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string>('')
-  const [copy, setCopy] = useState<{ id: string; label: 'popup.copied' | 'history.copyFailed' }>()
+  const [copy, setCopy] = useState<{ id: string; qa: boolean; label: 'popup.copied' | 'history.copyFailed' }>()
   const [exported, setExported] = useState(false)
   const [selectionMode, setSelectionMode] = useState(false)
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set())
@@ -43,10 +43,19 @@ export function HistorySection(): React.JSX.Element {
           if (active && current === request) setRetryLoad(() => refresh)
         })
     }
+    const onFind = (e: KeyboardEvent): void => {
+      if (!searchRef.current || e.isComposing || e.keyCode === 229 || e.altKey || e.shiftKey ||
+          !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'f') return
+      e.preventDefault()
+      searchRef.current.focus()
+      searchRef.current.select()
+    }
+    window.addEventListener('keydown', onFind)
     const unsubscribe = window.api.history.onChanged(refresh)
     refresh()
     return () => {
       active = false
+      window.removeEventListener('keydown', onFind)
       unsubscribe()
       window.clearTimeout(copyTimer.current)
       window.clearTimeout(exportTimer.current)
@@ -105,7 +114,8 @@ export function HistorySection(): React.JSX.Element {
     adjacentId.current = filtered[selectedIndex + 1]?.id ?? filtered[selectedIndex - 1]?.id ?? ''
   }, [filtered, selectedIndex, selectedId])
 
-  const copyLabel = copy && copy.id === selected?.id
+  const qaLabel = copy?.qa && copy.id === selected?.id ? copy.label : 'history.copyQA'
+  const copyLabel = copy && !copy.qa && copy.id === selected?.id
     ? copy.label
     : (selected?.turns?.length ?? 0) > 1 ? 'history.copyAnswers' : 'history.copyAnswer'
 
@@ -207,12 +217,12 @@ export function HistorySection(): React.JSX.Element {
     return [{ q: entry.question, a: entry.answer }]
   }
 
-  const copyText = async (id: string, text: string): Promise<void> => {
+  const copyText = async (id: string, text: string, qa = false): Promise<void> => {
     try {
       await navigator.clipboard.writeText(text)
-      setCopy({ id, label: 'popup.copied' })
+      setCopy({ id, qa, label: 'popup.copied' })
     } catch {
-      setCopy({ id, label: 'history.copyFailed' })
+      setCopy({ id, qa, label: 'history.copyFailed' })
     }
     window.clearTimeout(copyTimer.current)
     copyTimer.current = window.setTimeout(() => setCopy(undefined), 1600)
@@ -332,6 +342,17 @@ export function HistorySection(): React.JSX.Element {
             <span className="at-hint" role="status">
               {t('history.selectedCount')}: {exportEntries.length}
             </span>
+            <ConfirmButton
+              key={JSON.stringify([...checkedIds])}
+              label={t('history.deleteSelected')}
+              confirmLabel={t('history.deleteSelectedConfirm', { count: checkedIds.size })}
+              cancelLabel={t('common.cancel')}
+              disabled={!checkedIds.size}
+              onConfirm={() => runAction(
+                window.api.history.deleteMany([...checkedIds]).then(() => setCheckedIds(new Set())),
+                'history.deleteFailed'
+              )}
+            />
           </div>
         ) : null}
 
@@ -436,6 +457,12 @@ export function HistorySection(): React.JSX.Element {
                   >
                     {copyLabel === 'popup.copied' ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
                     <span role="status">{t(copyLabel)}</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => void copyText(selected.id, formatConversationAsMarkdown(turnsOf(selected)), true)}
+                  >
+                    <span role="status">{t(qaLabel)}</span>
                   </Button>
                   <span style={{ flex: 1 }} />
                   <ConfirmButton

@@ -33,6 +33,7 @@ export const IPC = {
   AppAccessibilityStatus: 'app:accessibility-status',
   AppPromptAccessibility: 'app:prompt-accessibility',
   AppOpenAccessibilitySettings: 'app:open-accessibility-settings',
+  AppCheckUpdates: 'app:check-updates',
   AppShortcutStatus: 'app:shortcut-status',
 
   /* history */
@@ -40,6 +41,7 @@ export const IPC = {
   HistoryChanged: 'history:changed', // main → settings
   HistoryReopen: 'history:reopen',
   HistoryDelete: 'history:delete',
+  HistoryDeleteMany: 'history:delete-many',
   HistoryClear: 'history:clear'
 } as const
 
