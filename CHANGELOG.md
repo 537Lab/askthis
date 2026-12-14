@@ -6,6 +6,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
+### 中文
+
+- 回答逐步显示时，阅读位置和选区更稳定。公式在本地排版，复制完整公式可保留 TeX 源码。历史搜索可定位表格、代码和公式中的匹配项。
+- 每个服务商分别记住上次选择的模型。兼容部分返回整段 JSON 的网关。重试失败时保留上一次有效回答，历史保存失败会单独提示。
+- 在卡片里按 `⌘K` / `Ctrl+K` 切换服务和模型，模型超过 8 个时可实时筛选；按 `⌘⌥C` / `Ctrl+Alt+C` 复制多轮对话。在提示词设置中可调整顺序以指定前 6 个快捷键对应的预设。
+- 在历史记录中按 `⌘F` / `Ctrl+F` 搜索、复制问答，或在选择模式确认后批量删除所选对话。在「关于」中可按需检查 GitHub 新版本并自行决定是否下载（零后台遥测）。
+- 修复 macOS 上部分 `Option` 组合键无法录入的问题。Linux 优先读取主选区（Wayland 需安装 `wl-paste` 且桌面支持主选区；X11 优先 `xclip` / `xsel` 再回退 `xdotool`）。补全主流兼容服务的流式用量统计和认证/余额错误归类。
+
+### English
+
+- Streaming answers better preserve reading position and text selection. Formulas render locally and retain their TeX source when copied in full. History search reveals matches inside tables, code blocks and formulas.
+- Each provider remembers its last selected model. Added compatibility for gateways returning single JSON replies. Failed retries keep the last valid answer, and history save failures are surfaced separately.
+- Press `⌘K` / `Ctrl+K` in the card to toggle the quick switcher (with live search above 8 models), and `⌘⌥C` / `Ctrl+Alt+C` to copy a full multi-turn thread. Reorder prompt presets in Settings to assign the first 6 quick-switch shortcuts.
+- In History, press `⌘F` / `Ctrl+F` to search, copy Q&A Markdown, or confirm batch deletion of selected entries. In About, check GitHub Releases on demand (zero background telemetry) and choose whether to download.
+- Fixed recording of macOS `Option` shortcut combinations. Linux now tries primary selection first (`wl-paste --primary` on Wayland; `xclip`/`xsel` before `xdotool` on X11). Improved streaming token usage totals and authentication/quota error classification for supported providers.
+
 ## [0.4.0] - 2026-12-13
 
 ### 中文

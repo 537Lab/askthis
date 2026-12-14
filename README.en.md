@@ -17,16 +17,16 @@ In the default automatic mode, no selection means waiting for your input — **n
 
 Bring your own API key and choose your AI service, or use local models through Ollama / LM Studio. No AskThis account or telemetry. **No free cloud credits or built-in ChatGPT / Codex subscription sign-in are included.** Cloud API usage is billed separately by your provider; a web-chat subscription is not API credit.
 
-## v0.4.0 · From quick lookups to study notes
+## v0.5.0 · Reading polish, keyboard flow & cross-platform upgrades
 
-> This page covers **v0.4.0**. Visit [Releases](https://github.com/537Lab/askthis/releases/latest) to download packages for macOS, Windows, and Linux. [Full Changelog](CHANGELOG.md)
+> This page covers **v0.5.0**. Visit [Releases](https://github.com/537Lab/askthis/releases/latest) to download packages for macOS, Windows, and Linux. [Full Changelog](CHANGELOG.md)
 
-- **Pin card & reopen history**: pin the popup (`⌘P` / `Ctrl+P`) to keep it visible while writing side-by-side; click **Continue in card** from History to restore full multi-turn context and ask follow-ups.
-- **In-card quick switcher & preset hotkeys**: click the header pill to switch prompt presets, models, or reasoning levels on the fly with optional re-run; press `⌘1`–`⌘6` (`Ctrl+1`–`6`) to jump between presets.
-- **Code copy, font zoom & keyboard flow**: fenced code blocks render language tags and one-click Copy Code; scale font size (`12–18 px`) with `⌘=` / `⌘-` / `⌘0`; use `⌘R` to regenerate, `⌘⇧C` to copy, and `⌘,` for Settings; long excerpts fold at 4 lines.
-- **Searchable History & Markdown export**: search across questions, follow-ups, answers, models, and prompts; use **Select** to export just the conversations you choose. Changing the search resets your selection. New answers appear while History is open.
-- **Smart error diagnostics, safe retry & token insight**: clear recovery tips for auth/quota/404/offline local server/proxy errors, automatic single retry on transient failures before first token, token usage (`· N tok`), **Copy Q&A**, and tray menu prompt switching.
-- **Onboarding & cross-platform polish**: 3-step setup checklist, secret-free config import/export, live config sync, faster macOS `changeCount` selection capture, Windows UIA empty-selection skip, and clean Windows/Linux Settings windows without redundant menu bars.
+- **Local TeX math & steady streaming**: formulas render locally and keep their TeX source when copied in full; streaming preserves scroll position, text selection, and table/code stability; History search highlights and reveals matches inside tables, code and formulas.
+- **Pin card, quick switcher & keyboard flow**: pin the popup (`⌘P` / `Ctrl+P`) to write side-by-side; toggle the quick switcher with `⌘K` / `Ctrl+K` (live model search above 8 models); press `⌘1`–`⌘6` (`Ctrl+1`–`6`) for presets and reorder presets in Settings; copy multi-turn threads with `⌘⌥C` / `Ctrl+Alt+C`.
+- **Code copy, font zoom & history continuation**: fenced code blocks have language tags and one-click Copy Code; scale font size (`12–18 px`) with `⌘=` / `⌘-` / `⌘0`; use `⌘R` to regenerate, `⌘⇧C` to copy, `⌘,` for Settings; click **Continue in card** in History to resume multi-turn conversations.
+- **History search, batch delete & Markdown export**: press `⌘F` / `Ctrl+F` to search across questions, follow-ups, answers, models and prompts; copy Q&A Markdown, export selected conversations, or batch-delete selected entries with confirmation.
+- **Resilient providers, streaming usage & on-demand update check**: each provider remembers its last model, handles single-JSON gateways, keeps the last valid answer on failed retries, reports streaming `tok` usage on supported hosts, and checks GitHub Releases on demand in About (zero background telemetry).
+- **Cross-platform polish & secret-free backup**: fixed macOS `Option` shortcut recording; Linux tries primary selection first (`wl-paste --primary` on Wayland, `xclip`/`xsel` before `xdotool` on X11); 3-step onboarding and secret-free JSON config import/export.
 
 <details>
 <summary>See follow-up and dark-mode cards (v0.1.5 demo screenshots)</summary>
@@ -128,7 +128,7 @@ Supports OpenAI, Anthropic, DeepSeek, Google Gemini, OpenRouter, Moonshot (Kimi)
 - **Shortcut does nothing?** Another app may have claimed it. Change it in Settings → Shortcut & Interaction; registration failures are shown there.
 - **Empty card when nothing is selected?** This has been the default since v0.1.4. Type or paste, then press `Enter` to send. Old clipboard text is queried directly only if you explicitly choose clipboard mode or enable clipboard fallback.
 - **Selected text produces no answer?** The app may not expose readable text, or permission may not be active. Copy manually, open the card and paste. On macOS, also check Accessibility access.
-- **Windows / Linux capture?** Windows tries UI Automation first; Linux X11 needs `xdotool`. Copy fallback may send `Ctrl+C` to the active window, which can interrupt a terminal process; use **Manual input** in terminals. Wayland does not capture selections directly: paste manually or explicitly use clipboard mode. Global shortcuts also depend on the desktop environment.
+- **Windows / Linux capture?** Windows tries UI Automation first; Linux X11 tries `xclip` / `xsel` primary selection before falling back to `xdotool` (`Ctrl+C` can interrupt a terminal process — use **Manual input** in terminals). Wayland reads primary selection via `wl-paste --primary --no-newline` when available and supported by the desktop; otherwise paste manually or explicitly use clipboard mode. Global shortcuts also depend on the desktop environment.
 - **Requests fail behind a proxy?** Enable your proxy app's **system proxy** mode, and check your API key, account balance and model access.
 
 ## Building from source
