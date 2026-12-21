@@ -76,7 +76,7 @@ export function AboutSection(): React.JSX.Element {
           <span className="at-hint">{info ? `${info.osVersion} (${info.arch})` : '—'}</span>
         </Row>
         <Row label={t('about.license')}>
-          <span className="at-hint">MIT</span>
+          <span className="at-hint">MITNC-1.0</span>
         </Row>
       </Section>
 

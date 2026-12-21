@@ -275,7 +275,7 @@ const zh: Record<string, string> = {
   'about.license': '许可证',
   'about.desc':
     '轻量速查工具：选中任意文本，按下快捷键，即时获得解释、翻译或答案，并可继续追问。数据只在你与所选 AI 服务之间流动。',
-  'about.madeWith': '使用 Electron + React 构建，MIT 许可开源。',
+  'about.madeWith': '使用 Electron + React 构建，采用 MITNC-1.0 许可证。',
   'about.electron': 'Electron',
   'about.os': '系统',
   'about.copyDiagnostics': '复制诊断信息',
@@ -598,7 +598,7 @@ const en: Record<string, string> = {
   'about.license': 'License',
   'about.desc':
     'A lightweight quick-look lens: select any text, press the shortcut, and get instant explanations, translations or answers — with follow-ups. Your data only flows between you and the AI service you choose.',
-  'about.madeWith': 'Built with Electron + React. Open source under the MIT license.',
+  'about.madeWith': 'Built with Electron + React. Licensed under MITNC-1.0.',
   'about.electron': 'Electron',
   'about.os': 'OS',
   'about.copyDiagnostics': 'Copy diagnostics',

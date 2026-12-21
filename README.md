@@ -165,4 +165,4 @@ src/
 - [中文新手教程](docs/quick-start.zh-CN.md) · [English documentation](README.en.md) · [English quick start](docs/quick-start.md)
 - 欢迎提交 [Issue](https://github.com/537Lab/askthis/issues) 或 [PR](CONTRIBUTING.md)。尤其欢迎 Windows / Linux 真机报告：请附系统版本、应用版本、内容获取方式与复现步骤。
 - [v0.1.5 双语 Release 说明](docs/releases/v0.1.5.md) · [发布范围与核验记录](docs/releases/verification-v0.1.5.json)
-- [更新日志](CHANGELOG.md) · [MIT 许可证](LICENSE)
+- [更新日志](CHANGELOG.md) · [MITNC-1.0 许可证](LICENSE)

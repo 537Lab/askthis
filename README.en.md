@@ -165,4 +165,4 @@ src/
 - [Beginner guide](docs/quick-start.md) · [中文文档](README.md) · [中文新手教程](docs/quick-start.zh-CN.md)
 - [Issues](https://github.com/537Lab/askthis/issues) and [PRs](CONTRIBUTING.md) welcome. Windows / Linux hardware reports are especially useful: include your OS, app version, text capture mode and reproduction steps.
 - [v0.1.5 bilingual release notes](docs/releases/v0.1.5.md) · [Release scope and verification](docs/releases/verification-v0.1.5.json)
-- [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
+- [Changelog](CHANGELOG.md) · [MITNC-1.0 license](LICENSE)
