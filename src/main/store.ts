@@ -11,7 +11,12 @@ import type {
   ThemePref,
   LocalePref
 } from '@shared/types'
-import { CONFIG_VERSION, BUILTIN_PROMPTS, createDefaultConfig } from '@shared/defaults'
+import {
+  CONFIG_VERSION,
+  BUILTIN_PROMPTS,
+  LEGACY_BUILTIN_PROMPT_SYSTEMS_V2,
+  createDefaultConfig
+} from '@shared/defaults'
 import { PROVIDER_PRESETS, providerFromPreset } from '@shared/presets'
 import { ensureDir, writeFileAtomic } from './utils/fs'
 
@@ -89,6 +94,21 @@ export class ConfigStore {
     if (raw && (typeof raw.version !== 'number' || raw.version < 2) &&
         (raw.selectionMode === undefined || raw.selectionMode === 'auto')) {
       raw.clipboardFallback = false
+    }
+    // v3 improves built-in prompt wording (explicit response language & general-definition-first
+    // accuracy). Only upgrade entries whose system text still matches the exact v1/v2 default so
+    // user customisations, renames, templates, ordering, and deletions stay untouched.
+    if (raw && (typeof raw.version !== 'number' || raw.version < 3) && Array.isArray(raw.prompts)) {
+      const builtinById = new Map(BUILTIN_PROMPTS.map((p) => [p.id, p]))
+      raw.prompts = raw.prompts.map((p) => {
+        if (!p || typeof p !== 'object' || typeof p.id !== 'string' || typeof p.system !== 'string') return p
+        const legacySystem = Object.hasOwn(LEGACY_BUILTIN_PROMPT_SYSTEMS_V2, p.id)
+          ? LEGACY_BUILTIN_PROMPT_SYSTEMS_V2[p.id]
+          : undefined
+        if (legacySystem === undefined || p.system !== legacySystem) return p
+        const next = builtinById.get(p.id)
+        return next ? { ...p, system: next.system } : p
+      })
     }
     this.config = raw ? this.sanitize({ ...createDefaultConfig(), ...raw }) : this.seed()
     this.persistConfig() // normalise + migrate on disk

@@ -17,9 +17,9 @@ In the default automatic mode, no selection means waiting for your input — **n
 
 Bring your own API key and choose your AI service, or use local models through Ollama / LM Studio. No AskThis account or telemetry. **No free cloud credits or built-in ChatGPT / Codex subscription sign-in are included.** Cloud API usage is billed separately by your provider; a web-chat subscription is not API credit.
 
-## v0.5.0 · Reading polish, keyboard flow & cross-platform upgrades
+## v0.5.1 · Reading polish, sharper built-in prompts & cross-platform upgrades
 
-> This page covers **v0.5.0**. Visit [Releases](https://github.com/537Lab/askthis/releases/latest) to download packages for macOS, Windows, and Linux. [Full Changelog](CHANGELOG.md)
+> This page covers **v0.5.1**. Visit [Releases](https://github.com/537Lab/askthis/releases/latest) to download packages for macOS, Windows, and Linux. [Full Changelog](CHANGELOG.md)
 
 - **Local TeX math & steady streaming**: formulas render locally and keep their TeX source when copied in full; streaming preserves scroll position, text selection, and table/code stability; History search highlights and reveals matches inside tables, code and formulas.
 - **Pin card, quick switcher & keyboard flow**: pin the popup (`⌘P` / `Ctrl+P`) to write side-by-side; toggle the quick switcher with `⌘K` / `Ctrl+K` (live model search above 8 models); press `⌘1`–`⌘6` (`Ctrl+1`–`6`) for presets and reorder presets in Settings; copy multi-turn threads with `⌘⌥C` / `Ctrl+Alt+C`.

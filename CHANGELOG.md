@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-22
+
+### 中文
+
+- 优化内置提示词默认行为：`速查（默认）`、`解释代码`与`要点总结`明确默认使用简体中文作答（避免纯英文术语或代码片段意外回复英文，同时保留中译英与用户显式语言指令）；跨领域通用术语优先给出准确的通用定义并区分当前语境用法，避免将单一场景说成唯一用途；修复 `Quick Lookup (English)` 翻译目标语言误写为简体中文的问题。
+- 新增一次性安全配置迁移（`v2 → v3`）：老版本升级时自动更新未自定义过的内置提示词默认文案，完整保留所有自定义修改、重命名、模板与删除记录。
+- 泛化本地模型服务离线提示文案（`err.LOCAL_SERVER_OFFLINE`），覆盖所有本机兼容服务并提醒检查服务状态与地址/端口，不再仅指向 Ollama / LM Studio。
+
+### English
+
+- Improved built-in prompt defaults: `lookup-zh`, `explain-code`, and `summarize` now explicitly default to Simplified Chinese (preventing English drift on English terms/code while preserving Chinese→English translation and explicit user language requests); general cross-domain terms state their general definition before context-specific usage instead of over-narrowing to one domain; fixed `Quick Lookup (English)` translating non-Chinese text into Simplified Chinese instead of English.
+- Added a one-shot exact-match config migration (`v2 → v3`) so existing users with untouched built-in prompts receive the improved defaults on upgrade while all custom edits, renames, templates, and deletions remain intact.
+- Broadened the `err.LOCAL_SERVER_OFFLINE` message to cover any local OpenAI/Anthropic-compatible server (not only Ollama / LM Studio) and remind users to verify the URL and port.
+
 ## [0.5.0] - 2026-12-15
 
 ### 中文

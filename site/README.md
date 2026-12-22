@@ -2,11 +2,11 @@
 
 ## 中文说明
 
-这是 AskThis v0.5.0 的中英文静态产品官网：默认中文，英文入口在 `en/index.html`。部署地址为 `https://537lab.github.io/askthis/`，仅需把本目录作为 GitHub Pages 部署产物，不需要服务器、API 密钥或安装依赖。
+这是 AskThis v0.5.1 的中英文静态产品官网：默认中文，英文入口在 `en/index.html`。部署地址为 `https://537lab.github.io/askthis/`，仅需把本目录作为 GitHub Pages 部署产物，不需要服务器、API 密钥或安装依赖。
 
 - **修改内容：** 中文 `index.html`、英文 `en/index.html`；两种语言的版本号、下载链接和限制说明要一起更新。
 - **修改外观：** `assets/site.css`；交互在 `assets/site.js`。没有 JavaScript 时，正文、下载、常见问题仍可使用。
-- **真实画面：** `assets/product-*.webp` 沿用 v0.1.5 官网的历史打包版截图及来源说明，并非重新采集的 v0.5.0 截图；回答来自本地演示服务，不是线上模型效果或速度测试。来源见 `asset-provenance.json`。
+- **真实画面：** `assets/product-*.webp` 沿用 v0.1.5 官网的历史打包版截图及来源说明，并非重新采集的 v0.5.1 截图；回答来自本地演示服务，不是线上模型效果或速度测试。来源见 `asset-provenance.json`。
 - **下载维护：** Mac 和 Windows 各自明确区分芯片架构，不用浏览器信息猜 Mac 芯片。新版本发布后，更新两页中的四个安装包直链，并独立验证匿名下载。
 - **隐私：** 不加载统计、外部字体或 CDN，不设置追踪 Cookie，不需要后台服务。只部署此目录，不能把开发日志、用户配置或浏览器 profile 放进官网。
 - **验收：** `verification.json` 为不含本机路径的自动化验收摘要；截图与测试工具保存在部署目录以外。自动化无障碍扫描不等于完整人工认证，跨平台构建不等于各平台所有功能均已真机验证。
@@ -18,7 +18,7 @@
 ## English
 
 
-A deployable, bilingual static website for **AskThis v0.5.0**. Chinese is the default; English has its own crawlable page.
+A deployable, bilingual static website for **AskThis v0.5.1**. Chinese is the default; English has its own crawlable page.
 
 ## Deploy
 
@@ -43,7 +43,7 @@ This artifact is prepared for deployment; its presence does **not** mean that Pa
 - Image origin and processing disclosure: `asset-provenance.json`
 - Sanitized acceptance summary: `verification.json`
 
-The product images and provenance are retained from the v0.1.5 website: lossless encodings of real packaged Electron renderer screenshots, not new v0.5.0 captures. No UI was recreated or edited. Content comes from an isolated local demonstration service; timings in the screenshots are **not** online model benchmarks. The clipboard badges are original and correspond to explicit clipboard mode, not the default empty-selection behavior.
+The product images and provenance are retained from the v0.1.5 website: lossless encodings of real packaged Electron renderer screenshots, not new v0.5.1 captures. No UI was recreated or edited. Content comes from an isolated local demonstration service; timings in the screenshots are **not** online model benchmarks. The clipboard badges are original and correspond to explicit clipboard mode, not the default empty-selection behavior.
 
 For a new release, update all four explicit installer URLs, version labels, architecture guidance and the fallback note in **both** pages. Check public availability separately after publication; the website does not call the GitHub API or infer a Mac chip from a user agent. All platform choices remain visible.
 
