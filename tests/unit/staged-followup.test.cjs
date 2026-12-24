@@ -8,6 +8,7 @@ const {
   MAX_STAGED_CHARS,
   QUICK_FOLLOWUP_CHIPS,
   composeStagedFollowUp,
+  resolveQuickFollowUpChips,
   usePopupStore
 } = loadSource('src/renderer/src/popup/state.ts')
 const { formatConversationAsMarkdown } = loadSource('src/renderer/src/shared/history-export.ts')
@@ -50,6 +51,7 @@ function appAppendHarness({ visible = true, pinned = true, focused = false, trus
       registerAppendShortcut: () => false,
       unregisterAppendShortcut: () => calls.push('unregisterAppend'),
       getRegisteredShortcut: () => 'Alt+Shift+D',
+      getRegisteredAppendShortcut: () => 'Alt+Shift+A',
       registerEscapeGuard: () => true,
       unregisterEscapeGuard: () => {},
       unregisterAll: () => {}
@@ -68,6 +70,7 @@ function appAppendHarness({ visible = true, pinned = true, focused = false, trus
   app.popup = {
     isVisible: () => visible,
     isPinned: () => pinned,
+    setPinned: (v) => { pinned = Boolean(v); calls.push(['setPinned', pinned]) },
     browserWindow: { isFocused: () => focused },
     suspendForCapture: () => { visible = false; calls.push('suspend') },
     resumeAfterCapture: () => { visible = true; calls.push('resume') },
@@ -205,7 +208,7 @@ test('2) removing snippet #2 excludes it while keeping #1 and #3 in order', () =
 test('3) append-only triggers 0 model requests; quick chip sends once with staged snippets and blocks double-send while busy', async () => {
   const main = appAppendHarness({ visible: true, pinned: true, focused: true, capture: { text: 'selected excerpt', source: 'selection' } })
   await main.app.appendSelectionToPopup()
-  assert.deepEqual(main.calls, ['suspend', 'capture', 'resume'])
+  assert.deepEqual(main.calls, [['setPinned', true], 'suspend', 'capture', 'resume'])
   assert.equal(main.calls.includes('dispose'), false, 'append must preserve live QuerySession')
   assert.equal(main.calls.includes('submit'), false, 'append must send 0 model requests')
   assert.deepEqual(structuredClone(main.sent), [{ channel: 'popup:append-snippet', payload: { text: 'selected excerpt', source: 'selection' } }])
@@ -216,7 +219,7 @@ test('3) append-only triggers 0 model requests; quick chip sends once with stage
 
   const chips = h.findAll((el) => el.props?.className === 'quick-chip')
   assert.equal(chips.length, 3)
-  assert.deepEqual(chips.map((c) => c.props.children), ['举个反例', '画成对比表', '代入数字算一遍'])
+  assert.deepEqual(chips.map((c) => c.props.children), ['造 2 个例句', '近义词辨析', '易错用法'])
   assert.equal(h.calls.length, 0, 'rendering/staging produces 0 sends')
 
   // Rapid double-click on the first quick chip must send exactly once.
@@ -227,7 +230,7 @@ test('3) append-only triggers 0 model requests; quick chip sends once with stage
   assert.equal(sends.length, 1)
   assert.equal(
     sends[0][1],
-    `[片段 1]\nsnippet one\n\n${t('zh-CN', 'popup.chip.counterexample.prompt')}`
+    `[片段 1]\nsnippet one\n\n${t('zh-CN', 'popup.chip.examples2.prompt')}`
   )
   assert.equal(usePopupStore.getState().stagedSnippets.length, 0)
   assert.equal(usePopupStore.getState().status, 'waiting')
@@ -236,33 +239,33 @@ test('3) append-only triggers 0 model requests; quick chip sends once with stage
   assert.equal(h.findAll((el) => el.props?.className === 'quick-chip').length, 0, 'chips hide while busy')
 })
 
-test('4) unpinning/reactivating clears staged snippets, ignores append when unpinned/hidden, and rejects overflow without silent truncation', async () => {
-  // Main process ignores append when hidden or unpinned.
-  const unpinned = appAppendHarness({ visible: true, pinned: false })
-  await unpinned.app.appendSelectionToPopup()
-  assert.equal(unpinned.calls.length, 0)
-  assert.equal(unpinned.sent.length, 0)
+test('3b) quick follow-up chips dynamically match lookup word, math, code, and polish contexts', () => {
+  const labels = (promptId, q) => Array.from(resolveQuickFollowUpChips(promptId, q), (c) => t('zh-CN', c.labelKey))
+  assert.deepEqual(labels('lookup', 'council'), ['造 2 个例句', '近义词辨析', '易错用法'])
+  assert.deepEqual(labels('step-trace', '$$\\frac{a}{b}$$'), ['代入数字算一遍', '举个反例', '画成对比表'])
+  assert.deepEqual(labels('explain-code', 'const add = (a, b) => a + b'), ['逐行走一遍', '有哪些边界坑', '给个最小示例'])
+  assert.deepEqual(labels('unslop-zh', '这是一段需要润色的中文草稿。'), ['再自然口语一点', '压短 30%', '说明改了哪'])
+  assert.deepEqual(labels('summarize', '这是一篇很长的文章讨论分布式系统一致性协议。'), ['举个具体例子', '画成对比表', '压缩成 3 条要点'])
+})
 
+test('4) visible card appends directly and auto-pins without prior Cmd+P; hidden card ignores; reactivating clears; overflow rejected cleanly', async () => {
+  // Visible unpinned card can append directly and auto-pins to stay open.
+  const unpinned = appAppendHarness({ visible: true, pinned: false, capture: { text: 'second excerpt', source: 'selection' } })
+  await unpinned.app.appendSelectionToPopup()
+  assert.deepEqual(unpinned.calls, [['setPinned', true], 'capture'])
+  assert.equal(unpinned.sent.length, 1)
+
+  // Hidden card still ignores append to prevent accidental cross-app capture.
   const hidden = appAppendHarness({ visible: false, pinned: true })
   await hidden.app.appendSelectionToPopup()
   assert.equal(hidden.calls.length, 0)
   assert.equal(hidden.sent.length, 0)
 
-  // Unpinning in renderer clears staged snippets immediately.
+  // Grab button is directly visible whenever the card has a turn (no prior Cmd+P required).
   const h = popupComponentHarness({ initialStatus: 'done' })
   h.effects.forEach((effect) => effect())
-  // Grab button is hidden when unpinned, visible when pinned.
-  assert.equal(h.find((el) => el.props?.className === 'composer__grab'), null)
-  h.listeners.keydown({ key: 'p', metaKey: true, preventDefault: () => {} })
-  h.render()
-  assert.ok(h.find((el) => el.props?.className === 'composer__grab'))
-
-  usePopupStore.getState().appendStagedSnippet('keep me while pinned')
-  assert.equal(usePopupStore.getState().stagedSnippets.length, 1)
-  // Toggle unpin via Cmd+P -> clears staged snippets.
-  h.listeners.keydown({ key: 'p', metaKey: true, preventDefault: () => {} })
-  assert.equal(usePopupStore.getState().stagedSnippets.length, 0)
-  assert.equal(usePopupStore.getState().stagedError, '')
+  const grabBtn = h.find((el) => el.props?.className === 'composer__grab')
+  assert.ok(grabBtn, '+ Grab button should be immediately available when card is open')
 
   // Context budget guard: reject overflow without silent truncation.
   const first = 'A'.repeat(MAX_STAGED_CHARS - 10)

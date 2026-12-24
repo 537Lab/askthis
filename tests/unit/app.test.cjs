@@ -382,7 +382,7 @@ test('store change syncs theme, popup bounds, and broadcasts ConfigChanged to bo
     './windows/settings': {},
     './tray': { createTray: () => {} },
     './ai/client': {},
-    './services/shortcuts': { registerShortcut: () => true, registerAppendShortcut: () => true, unregisterAppendShortcut: () => {} },
+    './services/shortcuts': { registerShortcut: () => true, registerAppendShortcut: () => true, unregisterAppendShortcut: () => {}, getRegisteredAppendShortcut: () => 'Alt+Shift+A' },
     './utils/paths': { rendererEntry: () => 'popup', preloadPath: () => 'preload' }
   }, { process: { platform: 'darwin' }, setTimeout: () => 0 })
 

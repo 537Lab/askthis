@@ -15,6 +15,8 @@ import type {
 export interface ShortcutStatus {
   accelerator: string
   ok: boolean
+  appendAccelerator?: string
+  appendOk?: boolean
 }
 
 /** The API surface exposed to the popup window (quick-look card). */

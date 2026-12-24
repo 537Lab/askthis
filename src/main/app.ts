@@ -14,7 +14,7 @@ import {
   promptAccessibility
 } from './services/permissions'
 import { DEFAULT_APPEND_SHORTCUT } from '@shared/defaults'
-import { getRegisteredShortcut, registerAppendShortcut, registerEscapeGuard, registerShortcut, unregisterAll, unregisterAppendShortcut, unregisterEscapeGuard } from './services/shortcuts'
+import { getRegisteredAppendShortcut, getRegisteredShortcut, registerAppendShortcut, registerEscapeGuard, registerShortcut, unregisterAll, unregisterAppendShortcut, unregisterEscapeGuard } from './services/shortcuts'
 import { PopupWindow } from './windows/popup'
 import { SettingsWindow } from './windows/settings'
 import { createTray, destroyTray, refreshTrayMenu, type TrayLabels } from './tray'
@@ -258,10 +258,10 @@ export class AskThisApp {
     })
   }
 
-  /** 仅在卡片可见且已固定时显式抓取当前选区并追加到待发送片段栏，绝不自动发送请求 */
+  /** 卡片可见时显式抓取当前选区并追加到待发送片段栏；自动保活不因失焦隐藏，绝不自动发送请求 */
   async appendSelectionToPopup(): Promise<void> {
     if (this.appending || this.opening || this.quitting) return
-    if (!this.popup.isVisible() || !this.popup.isPinned()) return
+    if (!this.popup.isVisible()) return
     const cfg = this.store.get()
     const needsPermission = cfg.selectionMode === 'auto' && process.platform === 'darwin' && !getAccessibilityStatus().trusted
     if (needsPermission) return
@@ -269,12 +269,14 @@ export class AskThisApp {
     const generation = this.quickLookGeneration
     const win = this.popup.browserWindow
     const wasSuspended = Boolean(win?.isFocused())
+    // 用户显式追加多段选区时自动保活，避免切回原文划第二段时卡片因失焦被隐藏
+    this.popup.setPinned?.(true)
     try {
       if (wasSuspended) {
         this.popup.suspendForCapture?.()
         await sleep(90)
       }
-      if (this.quitting || generation !== this.quickLookGeneration || !this.popup.isPinned()) return
+      if (this.quitting || generation !== this.quickLookGeneration) return
       if (!wasSuspended && !this.popup.isVisible()) return
       let capture: CaptureResult = { text: '', source: 'none' }
       try {
@@ -282,7 +284,7 @@ export class AskThisApp {
       } catch (err) {
         console.warn('[app] append capture failed:', err)
       }
-      if (this.quitting || generation !== this.quickLookGeneration || !this.popup.isPinned()) return
+      if (this.quitting || generation !== this.quickLookGeneration) return
       if (!wasSuspended && !this.popup.isVisible()) return
       if (capture.text.trim()) {
         this.popup.send(IPC.PopupAppendSnippet, { text: capture.text, source: capture.source })
@@ -686,10 +688,16 @@ export class AskThisApp {
       openAccessibilitySettings()
     })
     ipcMain.handle(IPC.AppShortcutStatus, (e) => {
-      if (!this.guardSender(e, 'settings')) return { accelerator: '', ok: false }
+      if (!this.guardSender(e, 'settings')) {
+        return { accelerator: '', ok: false, appendAccelerator: '', appendOk: false }
+      }
+      const cfg = this.store.get()
+      const appendAccel = cfg.appendShortcut ?? DEFAULT_APPEND_SHORTCUT
       return {
-        accelerator: this.store.get().shortcut,
-        ok: getRegisteredShortcut() === this.store.get().shortcut
+        accelerator: cfg.shortcut,
+        ok: getRegisteredShortcut() === cfg.shortcut,
+        appendAccelerator: appendAccel,
+        appendOk: getRegisteredAppendShortcut() === appendAccel
       }
     })
   }

@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { localizeError, resolveLocale } from '@shared/i18n'
-import { MAX_STAGED_CHARS, QUICK_FOLLOWUP_CHIPS, composeStagedFollowUp } from './staged'
+import { MAX_STAGED_CHARS, composeStagedFollowUp, resolveQuickFollowUpChips } from './staged'
 import { usePopupStore, type PopupStatus, type Turn } from './state'
 import { LocaleProvider, useT, Button, IconButton, Spinner } from '../shared/ui'
 import { CloseIcon, CopyIcon, CheckIcon, MessageIcon, StopIcon, LockIcon, LogoIcon, RefreshIcon, GearIcon, PinIcon } from '../shared/icons'
@@ -47,6 +47,7 @@ function PopupCard(): React.JSX.Element {
     ? t('popup.stagedLimitExceeded', { max: MAX_STAGED_CHARS })
     : stagedError
   const showQuickChips = !busy && hasTurns && store.status === 'done'
+  const quickChips = resolveQuickFollowUpChips(store.config?.activePromptId, store.turns[0]?.q ?? store.question)
   const canSend = Boolean(draft.trim() || stagedSnippets.length > 0)
   const cfg = store.config
   const maxH = cfg?.maxWindowHeight ?? 560
@@ -104,6 +105,11 @@ function PopupCard(): React.JSX.Element {
     if (bodyRef.current) ro.observe(bodyRef.current)
     return () => { ro.disconnect(); if (raf) cancelAnimationFrame(raf) }
   }, [store.activationSeq, maxInputHeight])
+
+  // 收到主进程追加片段后自动点亮固定态，保持视觉状态与主进程保活一致
+  useEffect(() => {
+    if (stagedSnippets.length > 0 && !pinned) setPinned(true)
+  }, [stagedSnippets.length])
 
   useLayoutEffect(() => {
     if (!store.resumeDraft) {
@@ -210,7 +216,6 @@ function PopupCard(): React.JSX.Element {
         e.preventDefault?.()
         const next = !keyContextRef.current.pinned
         setPinned(next)
-        if (!next) usePopupStore.getState().clearStagedSnippets?.()
         window.api.popup.setPinned?.(next)
         return
       }
@@ -318,7 +323,6 @@ function PopupCard(): React.JSX.Element {
               onClick={() => {
                 const next = !pinned
                 setPinned(next)
-                if (!next) usePopupStore.getState().clearStagedSnippets?.()
                 window.api.popup.setPinned?.(next)
               }}
             >
@@ -367,11 +371,11 @@ function PopupCard(): React.JSX.Element {
         </div>
 
         <div className={`composer${hasTurns ? ' composer--conversation' : ''}${draft.length || stagedSnippets.length ? ' composer--draft' : ''}`}>
-          {showQuickChips || pinned ? (
+          {showQuickChips || hasTurns || pinned ? (
             <div className="composer__tools">
               {showQuickChips ? (
                 <div className="quick-chips" role="group" aria-label={t('popup.followup')}>
-                  {QUICK_FOLLOWUP_CHIPS.map((chip) => (
+                  {quickChips.map((chip) => (
                     <button
                       key={chip.id}
                       type="button"
@@ -385,17 +389,19 @@ function PopupCard(): React.JSX.Element {
                   ))}
                 </div>
               ) : <span />}
-              {pinned ? (
-                <button
-                  type="button"
-                  className="composer__grab"
-                  title={t('popup.grabSelection.title')}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => window.api.popup.appendSelection?.()}
-                >
-                  {t('popup.grabSelection')}
-                </button>
-              ) : null}
+              <button
+                type="button"
+                className="composer__grab"
+                title={t('popup.grabSelection.title')}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  setPinned(true)
+                  window.api.popup.setPinned?.(true)
+                  window.api.popup.appendSelection?.()
+                }}
+              >
+                {t('popup.grabSelection')}
+              </button>
             </div>
           ) : null}
           {stagedSnippets.length > 0 || stagedErrorText ? (

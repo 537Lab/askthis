@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { AccessibilityStatus } from '@shared/types'
-import { DEFAULT_SHORTCUT } from '@shared/defaults'
+import { DEFAULT_APPEND_SHORTCUT, DEFAULT_SHORTCUT } from '@shared/defaults'
 import { useT, Section, Row, Button, Kbd } from '../../shared/ui'
 import { useSettingsStore } from '../store'
 
@@ -8,10 +8,12 @@ export function InteractionSection(): React.JSX.Element {
   const t = useT()
   const config = useSettingsStore((s) => s.config)!
   const patch = useSettingsStore((s) => s.patch)
-  const [recording, setRecording] = useState(false)
+  const [recording, setRecording] = useState<'primary' | 'append' | null>(null)
   const [invalidKey, setInvalidKey] = useState(false)
   const [conflict, setConflict] = useState(false)
+  const [appendConflict, setAppendConflict] = useState(false)
   const [accStatus, setAccStatus] = useState<AccessibilityStatus | null>(null)
+  const currentAppend = config.appendShortcut || DEFAULT_APPEND_SHORTCUT
 
   /* accessibility status (refresh whenever the window regains focus) */
   useEffect(() => {
@@ -24,29 +26,47 @@ export function InteractionSection(): React.JSX.Element {
   }, [])
 
   /* shortcut conflict status on mount */
+  const refreshShortcutStatus = (): void => {
+    void window.api.app.shortcutStatus().then((s) => {
+      setConflict(!s.ok)
+      setAppendConflict(s.appendOk === false)
+    })
+  }
+
   useEffect(() => {
-    void window.api.app.shortcutStatus().then((s) => setConflict(!s.ok))
+    refreshShortcutStatus()
   }, [])
 
   const saveShortcut = (shortcut: string): void => {
     void patch({ shortcut }).then(
       (saved) => {
         if (saved.shortcut !== shortcut) setConflict(true)
-        else void window.api.app.shortcutStatus().then((s) => setConflict(!s.ok))
+        else refreshShortcutStatus()
       },
       () => setConflict(false) // The settings store reports persistence errors separately.
+    )
+  }
+
+  const saveAppendShortcut = (appendShortcut: string): void => {
+    void patch({ appendShortcut }).then(
+      (saved) => {
+        if (saved.appendShortcut !== appendShortcut) setAppendConflict(true)
+        else refreshShortcutStatus()
+      },
+      () => setAppendConflict(false)
     )
   }
 
   /* shortcut recording */
   useEffect(() => {
     if (!recording) return
+    const target = recording
     const onKey = (e: KeyboardEvent): void => {
       if (e.isComposing || e.keyCode === 229) return
       e.preventDefault()
       e.stopPropagation()
       if (e.key === 'Escape') {
-        setRecording(false)
+        setRecording(null)
         setInvalidKey(false)
         return
       }
@@ -57,8 +77,9 @@ export function InteractionSection(): React.JSX.Element {
         return
       }
       setInvalidKey(false)
-      setRecording(false)
-      saveShortcut(accel)
+      setRecording(null)
+      if (target === 'append') saveAppendShortcut(accel)
+      else saveShortcut(accel)
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
@@ -69,18 +90,18 @@ export function InteractionSection(): React.JSX.Element {
       <Section title={t('shortcut.section')}>
         <div className="shortcut-box">
           <div className="shortcut-display">
-            {recording ? (
+            {recording === 'primary' ? (
               <span className="recording-hint">{t('shortcut.recording')}</span>
             ) : (
               <Kbd accelerator={config.shortcut} />
             )}
           </div>
           <div className="form-actions">
-            {recording ? (
+            {recording === 'primary' ? (
               <Button
                 size="sm"
                 onClick={() => {
-                  setRecording(false)
+                  setRecording(null)
                   setInvalidKey(false)
                 }}
               >
@@ -92,7 +113,7 @@ export function InteractionSection(): React.JSX.Element {
                 variant="primary"
                 onClick={() => {
                   setInvalidKey(false)
-                  setRecording(true)
+                  setRecording('primary')
                 }}
               >
                 {t('shortcut.change')}
@@ -118,6 +139,59 @@ export function InteractionSection(): React.JSX.Element {
         ) : null}
         {conflict ? (
           <Row label={t('shortcut.conflict')}>
+            <span className="at-badge at-badge--danger">!</span>
+          </Row>
+        ) : null}
+      </Section>
+
+      <Section title={t('shortcut.append.section')}>
+        <Row label={t('shortcut.append.desc')} />
+        <div className="shortcut-box">
+          <div className="shortcut-display">
+            {recording === 'append' ? (
+              <span className="recording-hint">{t('shortcut.recording')}</span>
+            ) : (
+              <Kbd accelerator={currentAppend} />
+            )}
+          </div>
+          <div className="form-actions">
+            {recording === 'append' ? (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setRecording(null)
+                  setInvalidKey(false)
+                }}
+              >
+                {t('common.cancel')}
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => {
+                  setInvalidKey(false)
+                  setRecording('append')
+                }}
+              >
+                {t('shortcut.change')}
+              </Button>
+            )}
+            {currentAppend !== DEFAULT_APPEND_SHORTCUT ? (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setInvalidKey(false)
+                  saveAppendShortcut(DEFAULT_APPEND_SHORTCUT)
+                }}
+              >
+                {t('shortcut.reset')}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+        {appendConflict ? (
+          <Row label={t('shortcut.append.conflict')}>
             <span className="at-badge at-badge--danger">!</span>
           </Row>
         ) : null}

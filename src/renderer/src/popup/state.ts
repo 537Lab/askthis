@@ -1,8 +1,8 @@
 import { create } from 'zustand'
 import type { ActivatePayload, CaptureSource, PublicConfig, QueryEvent, UsageInfo } from '@shared/types'
-import { MAX_STAGED_CHARS, QUICK_FOLLOWUP_CHIPS, composeStagedFollowUp, type StagedSnippet } from './staged'
+import { MAX_STAGED_CHARS, QUICK_FOLLOWUP_CHIPS, composeStagedFollowUp, resolveQuickFollowUpChips, type QuickFollowUpChip, type StagedSnippet } from './staged'
 
-export { MAX_STAGED_CHARS, QUICK_FOLLOWUP_CHIPS, composeStagedFollowUp, type StagedSnippet }
+export { MAX_STAGED_CHARS, QUICK_FOLLOWUP_CHIPS, composeStagedFollowUp, resolveQuickFollowUpChips, type QuickFollowUpChip, type StagedSnippet }
 
 export type PopupStatus = 'idle' | 'waiting' | 'streaming' | 'done' | 'error'
 

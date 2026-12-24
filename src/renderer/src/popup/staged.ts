@@ -5,11 +5,75 @@ export interface StagedSnippet {
   text: string
 }
 
-export const QUICK_FOLLOWUP_CHIPS = [
-  { id: 'counterexample', labelKey: 'popup.chip.counterexample', promptKey: 'popup.chip.counterexample.prompt' },
-  { id: 'compare-table', labelKey: 'popup.chip.compareTable', promptKey: 'popup.chip.compareTable.prompt' },
-  { id: 'trace-numbers', labelKey: 'popup.chip.traceNumbers', promptKey: 'popup.chip.traceNumbers.prompt' }
-] as const
+export interface QuickFollowUpChip {
+  readonly id: string
+  readonly labelKey: string
+  readonly promptKey: string
+}
+
+const CHIPS = {
+  examples2: { id: 'examples2', labelKey: 'popup.chip.examples2', promptKey: 'popup.chip.examples2.prompt' },
+  synonyms: { id: 'synonyms', labelKey: 'popup.chip.synonyms', promptKey: 'popup.chip.synonyms.prompt' },
+  commonPitfalls: { id: 'common-pitfalls', labelKey: 'popup.chip.commonPitfalls', promptKey: 'popup.chip.commonPitfalls.prompt' },
+  breakSyntax: { id: 'break-syntax', labelKey: 'popup.chip.breakSyntax', promptKey: 'popup.chip.breakSyntax.prompt' },
+  keyTerms: { id: 'key-terms', labelKey: 'popup.chip.keyTerms', promptKey: 'popup.chip.keyTerms.prompt' },
+  oneLine: { id: 'one-line', labelKey: 'popup.chip.oneLine', promptKey: 'popup.chip.oneLine.prompt' },
+  walkCode: { id: 'walk-code', labelKey: 'popup.chip.walkCode', promptKey: 'popup.chip.walkCode.prompt' },
+  edgeCases: { id: 'edge-cases', labelKey: 'popup.chip.edgeCases', promptKey: 'popup.chip.edgeCases.prompt' },
+  minExample: { id: 'min-example', labelKey: 'popup.chip.minExample', promptKey: 'popup.chip.minExample.prompt' },
+  traceNumbers: { id: 'trace-numbers', labelKey: 'popup.chip.traceNumbers', promptKey: 'popup.chip.traceNumbers.prompt' },
+  counterexample: { id: 'counterexample', labelKey: 'popup.chip.counterexample', promptKey: 'popup.chip.counterexample.prompt' },
+  compareTable: { id: 'compare-table', labelKey: 'popup.chip.compareTable', promptKey: 'popup.chip.compareTable.prompt' },
+  moreNatural: { id: 'more-natural', labelKey: 'popup.chip.moreNatural', promptKey: 'popup.chip.moreNatural.prompt' },
+  shorten30: { id: 'shorten-30', labelKey: 'popup.chip.shorten30', promptKey: 'popup.chip.shorten30.prompt' },
+  explainEdits: { id: 'explain-edits', labelKey: 'popup.chip.explainEdits', promptKey: 'popup.chip.explainEdits.prompt' },
+  concreteExample: { id: 'concrete-example', labelKey: 'popup.chip.concreteExample', promptKey: 'popup.chip.concreteExample.prompt' },
+  threeTakeaways: { id: 'three-takeaways', labelKey: 'popup.chip.threeTakeaways', promptKey: 'popup.chip.threeTakeaways.prompt' }
+} as const satisfies Record<string, QuickFollowUpChip>
+
+export const QUICK_FOLLOWUP_CHIPS: readonly QuickFollowUpChip[] = [
+  CHIPS.concreteExample,
+  CHIPS.compareTable,
+  CHIPS.threeTakeaways
+]
+
+const MATH_SIGNAL = /\\(?:frac|sum|int|sqrt|prod|lim|partial|nabla)\b|\$\$|[∑∫∂∇≤≥≠±√∈∀∃]|矩阵|张量|维度|公式/
+const CODE_SIGNAL = /```|\b(?:function|const|let|var|class|def|import|return|async|await|struct|enum)\b|=>|::|\{[^{}\n]*;[^{}\n]*\}/
+
+function isShortTermLookup(text: string): boolean {
+  const s = text.trim()
+  if (!s || s.includes('\n') || s.length > 42) return false
+  if (/[.!?。！？；;:{}()=<>\\]/.test(s)) return false
+  const words = s.split(/\s+/).filter(Boolean)
+  return words.length >= 1 && words.length <= 4
+}
+
+/**
+ * Pure local zero-latency selection of 3 context-appropriate follow-up chips
+ * based on active preset and the user's original question/selection.
+ */
+export function resolveQuickFollowUpChips(
+  promptId: string | undefined,
+  question: string
+): readonly QuickFollowUpChip[] {
+  const q = (question || '').trim()
+  if (promptId === 'step-trace' || MATH_SIGNAL.test(q)) {
+    return [CHIPS.traceNumbers, CHIPS.counterexample, CHIPS.compareTable]
+  }
+  if (promptId === 'explain-code' || CODE_SIGNAL.test(q)) {
+    return [CHIPS.walkCode, CHIPS.edgeCases, CHIPS.minExample]
+  }
+  if (promptId === 'polish' || promptId === 'unslop-zh') {
+    return [CHIPS.moreNatural, CHIPS.shorten30, CHIPS.explainEdits]
+  }
+  if (isShortTermLookup(q) && (!promptId || promptId === 'lookup' || promptId === 'translate' || promptId === 'exam-translate')) {
+    return [CHIPS.examples2, CHIPS.synonyms, CHIPS.commonPitfalls]
+  }
+  if (promptId === 'translate' || promptId === 'exam-translate') {
+    return [CHIPS.breakSyntax, CHIPS.keyTerms, CHIPS.oneLine]
+  }
+  return QUICK_FOLLOWUP_CHIPS
+}
 
 export function composeStagedFollowUp(
   snippets: readonly Pick<StagedSnippet, 'text'>[],
