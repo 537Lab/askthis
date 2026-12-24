@@ -1,6 +1,7 @@
 import type { AppConfig, PromptPreset } from './types'
+import { ADHD_READ_PROMPT, EXAM_TRANSLATE_PROMPT, STEP_TRACE_PROMPT, UNSLOP_ZH_PROMPT } from './presets'
 
-export const CONFIG_VERSION = 3
+export const CONFIG_VERSION = 6
 
 export const DEFAULT_SHORTCUT = 'Alt+Shift+D'
 
@@ -84,7 +85,11 @@ export const BUILTIN_PROMPTS: PromptPreset[] = [
     system: `你是润色助手。在保持原意的前提下润色输入文本（中文润色中文，英文润色英文）：修正语法与表达，使语言更自然、专业。只输出润色后的文本，不要解释改动之处。`,
     template: '{{text}}',
     builtin: true
-  }
+  },
+  ADHD_READ_PROMPT,
+  EXAM_TRANSLATE_PROMPT,
+  STEP_TRACE_PROMPT,
+  UNSLOP_ZH_PROMPT
 ]
 
 /* ============================== Defaults ============================== */

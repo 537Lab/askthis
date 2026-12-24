@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 中文
+
+- 新增 4 组面向学习与高效写作的内置提示词预设（`v3 → v6` 逐级无损追加迁移，完整保留用户自定义、排序、模板与删除记录）：`ADHD 友好阅读`（`adhd-read`）、`考场速译防踩坑`（`exam-translate`）、`逐步手算与维度追踪`（`step-trace`）以及受 `Humanizer-zh` 启发且内置防提示注入的`去 AI 味润色`（`unslop-zh`）。
+- 安全加固：修改服务商 `baseUrl` 跨源或删除服务商时自动吊销对应已存密钥（保留延迟 keychain 初始化）；拦截格式损坏的配置导入（非数组/缺关键字段的 `providers`/`prompts`），避免误清空现有服务商与密钥。
+- 稳定性与性能修复：macOS/Windows 剪贴板模拟复制防并发覆盖（`NSPasteboard.changeCount` / Windows `GetClipboardSequenceNumber` 2 次稳定轮询与 5s 超时）；原生关闭弹窗自动中止流式请求并释放 Esc 监听；弹窗启动前同步注册 IPC 订阅防丢首条激活事件；主进程 16ms 流式增量节流与可中断重试等待；历史批量删除严格按当前可见筛选集执行；快捷键替换失败时完整保留旧有效快捷键；深层嵌套 TeX 触发 `RangeError` 时安全回退原始代码而非白屏。
+
+### English
+
+- Added 4 built-in study & writing prompt presets via lossless additive migrations (`v3 → v6`, preserving all custom edits, order, templates, and deletions): `adhd-read` (ADHD-friendly lossless reader), `exam-translate` (exam-safe translation & formula prerequisites), `step-trace` (step-by-step math & tensor shape trace), and `unslop-zh` (prompt-injection-safe bilingual de-AI-slop editor inspired by `Humanizer-zh`).
+- Security hardening: revoke stored API keys on cross-origin provider `baseUrl` edits or provider deletion while preserving deferred keychain initialization; reject malformed `providers`/`prompts` payloads during config import before they can wipe existing providers or keys.
+- Stability & performance: guarded simulated clipboard copy against concurrent writes (`NSPasteboard.changeCount` on macOS, 2-poll settle + 5s timeout via `GetClipboardSequenceNumber` on Windows); release popup stream and Esc monitor on native window close; register popup IPC listener synchronously before React mount; added 16ms main-process delta coalescing and `AbortSignal`-aware retry sleep; scoped History batch deletion strictly to visible filtered rows; preserved previous valid shortcut on registration conflict; caught `RangeError` on pathological deeply nested TeX to prevent blank-screen crashes.
+
 ## [0.5.1] - 2026-12-22
 
 ### 中文

@@ -20,7 +20,8 @@ export class PopupWindow {
 
   constructor(
     private getConfig: () => AppConfig,
-    private onBlurHide: () => void = () => {}
+    private onBlurHide: () => void = () => {},
+    private onClosed?: () => void
   ) {}
 
   get browserWindow(): BrowserWindow | null {
@@ -91,6 +92,7 @@ export class PopupWindow {
       this.contentHeight = INITIAL_HEIGHT
       this.heightLimit = 0
       this.heightStyle = null
+      this.onClosed?.()
     })
     win.webContents.on('did-finish-load', () => {
       this.heightLimit = 0

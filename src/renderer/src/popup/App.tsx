@@ -11,38 +11,9 @@ export function App(): React.JSX.Element {
   const config = usePopupStore((s) => s.config)
   const locale = resolveLocale(config?.locale ?? 'system', navigator.language)
   useEffect(() => {
-    const pending: Array<{ channel: 'text' | 'reasoning'; delta: string }> = []
-    let frameId = 0
-    const flush = (): void => {
-      if (!pending.length) return
-      cancelAnimationFrame(frameId)
-      frameId = 0
-      usePopupStore.getState().applyDeltas(pending)
-      pending.length = 0
-    }
-
-    const un = window.api.popup.onActivate((payload) => {
-      flush()
-      usePopupStore.getState().applyActivate(payload)
-      void window.api.config.get().then((cfg) => usePopupStore.getState().setConfig(cfg))
-    })
-    const unEvents = window.api.popup.onQueryEvent((event) => {
-      if (event.type === 'delta') {
-        pending.push(event)
-        if (!frameId) frameId = requestAnimationFrame(flush)
-        return
-      }
-      flush()
-      usePopupStore.getState().applyEvent(event)
-    })
     const unConfig = window.api.config.onChanged((cfg) => usePopupStore.getState().setConfig(cfg))
     void window.api.config.get().then((cfg) => usePopupStore.getState().setConfig(cfg))
-    return () => {
-      flush()
-      un()
-      unEvents()
-      unConfig()
-    }
+    return unConfig
   }, [])
   return <LocaleProvider locale={locale}><PopupCard /></LocaleProvider>
 }

@@ -201,7 +201,8 @@ export function HistorySection(): React.JSX.Element {
   }, [q, selected?.id])
 
   const exportEntries = getHistoryExportEntries(filtered, selectionMode, checkedIds)
-  const allChecked = filtered.length > 0 && exportEntries.length === filtered.length
+  const visibleCheckedIds = selectionMode ? exportEntries.map((item) => item.id) : []
+  const allChecked = filtered.length > 0 && visibleCheckedIds.length === filtered.length
 
   const runAction = async (action: Promise<void | boolean>, key: string, id?: string): Promise<void> => {
     setActionError(undefined)
@@ -340,16 +341,16 @@ export function HistorySection(): React.JSX.Element {
               {t(allChecked ? 'history.clearSelection' : 'history.selectAllFiltered')}
             </Button>
             <span className="at-hint" role="status">
-              {t('history.selectedCount')}: {exportEntries.length}
+              {t('history.selectedCount')}: {visibleCheckedIds.length}
             </span>
             <ConfirmButton
-              key={JSON.stringify([...checkedIds])}
+              key={JSON.stringify(visibleCheckedIds)}
               label={t('history.deleteSelected')}
-              confirmLabel={t('history.deleteSelectedConfirm', { count: checkedIds.size })}
+              confirmLabel={t('history.deleteSelectedConfirm', { count: visibleCheckedIds.length })}
               cancelLabel={t('common.cancel')}
-              disabled={!checkedIds.size}
+              disabled={!visibleCheckedIds.length}
               onConfirm={() => runAction(
-                window.api.history.deleteMany([...checkedIds]).then(() => setCheckedIds(new Set())),
+                window.api.history.deleteMany(visibleCheckedIds).then(() => setCheckedIds(new Set())),
                 'history.deleteFailed'
               )}
             />

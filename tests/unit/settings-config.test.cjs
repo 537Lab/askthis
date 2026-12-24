@@ -31,7 +31,7 @@ function componentHarness(file, api) {
   let cursor = 0
   const token = (name) => { const fn = () => null; Object.defineProperty(fn, 'name', { value: name }); return fn }
   const ui = Object.fromEntries(['Row', 'Section', 'Switch', 'NumberField', 'Button', 'ConfirmButton', 'Field', 'IconButton', 'Spinner', 'Kbd'].map((name) => [name, token(name)]))
-  ui.useT = () => (key) => key
+  ui.useT = () => (key, params) => key === 'history.deleteSelectedConfirm' ? key + ':' + params.count : key
   const module = loadSource(file, {
     react: { ...React, useEffect: (effect) => effects.push(effect), useLayoutEffect: (effect) => effects.push(effect), useMemo: (fn) => fn(), useRef: (value) => ({ current: value }),
       useState: (initial) => { const index = cursor++; if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial; return [slots[index], (value) => { slots[index] = typeof value === 'function' ? value(slots[index]) : value }] } },
@@ -102,15 +102,27 @@ test('General export/import restores font size without importing secret controls
   const input = find(tree, (el) => el.type === 'input' && el.props.type === 'file')
   input.props.onChange({ target: { files: [{ text: async () => JSON.stringify(exported) }], value: 'file.json' } })
   await flush()
+  assert.equal(h.calls[0].version, exported.version)
   assert.equal(h.calls[0].popupFontSize, 18)
   assert.equal(Object.hasOwn(h.calls[0], 'secrets'), false)
   assert.equal(Object.hasOwn(h.calls[0], 'allowPlaintextSecrets'), false)
 })
 
+test('General passes the source version through for legacy imports', async () => {
+  const h = componentHarness('src/renderer/src/settings/sections/General.tsx')
+  const input = find(h.render(h.module.GeneralSection), el => el.props?.type === 'file')
+  for (const version of [1, 2]) {
+    const file = { text: async () => JSON.stringify({ version, clipboardFallback: true }) }
+    input.props.onChange({ target: { files: [file], value: '' } })
+    await flush()
+    assert.equal(h.calls.at(-1).version, version)
+  }
+})
+
 test('invalid import reports failure and never patches config', async () => {
   const h = componentHarness('src/renderer/src/settings/sections/General.tsx')
   const tree = h.render(h.module.GeneralSection), input = find(tree, (el) => el.type === 'input')
-  for (const text of ['[]', 'null', '{}', '{']) {
+  for (const text of ['[]', 'null', '{}', '{', '{"providers":{}}', '{"providers":"bad"}', '{"providers":[{}]}', '{"prompts":"bad"}', '{"prompts":[{}]}']) {
     input.props.onChange({ target: { files: [{ text: async () => text }], value: '' } })
     await flush()
     assert.equal(h.calls.length, 0)
@@ -702,4 +714,55 @@ test('history Copy Q&A includes the question and gives separate feedback', async
   assert.equal(copied, '**Q:**\n\nalpha\n\n**A:**\n\nfirst')
   assert.ok(find(render(), el => el.props?.children === 'popup.copied'))
   assert.ok(find(render(), el => el.props?.children === 'history.copyAnswer'))
+})
+
+test('a background update hiding checked history rows changes both confirmation and deletion', async () => {
+  let refresh, deleted
+  const { render, api } = await historyHarness({
+    onChanged: callback => { refresh = callback },
+    deleteMany: async ids => { deleted = [...ids]; return ids.length }
+  })
+  const remove = () => named(render(), 'ConfirmButton', el => el.props.label === 'history.deleteSelected')
+  find(render(), el => el.props?.type === 'search').props.onChange({ target: { value: 'fixture' } })
+  named(render(), 'Button', el => el.props.children === 'history.select').props.onClick()
+  named(render(), 'Button', el => el.props.children === 'history.selectAllFiltered').props.onClick()
+  const original = remove().key
+  api.list = async () => [{ ...historyRows[0], model: 'changed' }, historyRows[1]]
+  refresh()
+  await flush()
+  assert.notEqual(remove().key, original)
+  assert.equal(remove().props.confirmLabel, 'history.deleteSelectedConfirm:1')
+  assert.equal(find(render(), el => el.props?.role === 'status').props.children.at(-1), 1)
+  await remove().props.onConfirm()
+  assert.deepEqual(deleted, ['b'])
+})
+
+test('shortcut recorder shows a rejected change and accepts the same keys after release', async () => {
+  const attempts = []
+  const h = componentHarness('src/renderer/src/settings/sections/Interaction.tsx', {
+    patch: async ({ shortcut }) => {
+      attempts.push(shortcut)
+      return attempts.length === 1 ? config() : { ...config(), shortcut }
+    }
+  })
+  let keydown
+  h.window.addEventListener = (name, fn) => { if (name === 'keydown') keydown = fn }
+  h.window.api.app = { shortcutStatus: async () => ({ ok: true }) }
+  const render = () => h.render(h.module.InteractionSection)
+  const record = async () => {
+    named(render(), 'Button', el => el.props.children === 'shortcut.change').props.onClick()
+    render()
+    const cleanup = h.effects.at(-1)()
+    keydown({ key: 'x', code: 'KeyX', altKey: true, preventDefault() {}, stopPropagation() {} })
+    cleanup()
+    await flush()
+  }
+  const conflict = () => named(render(), 'Row', el => el.props.label === 'shortcut.conflict')
+  await record()
+  assert.ok(conflict())
+  assert.equal(named(render(), 'Kbd').props.accelerator, config().shortcut)
+  await record()
+  assert.equal(conflict(), null)
+  assert.equal(named(render(), 'Kbd').props.accelerator, 'Alt+X')
+  assert.deepEqual(attempts, ['Alt+X', 'Alt+X'])
 })

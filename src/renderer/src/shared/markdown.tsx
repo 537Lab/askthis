@@ -57,7 +57,7 @@ function renderMath(block: Element): void {
     try {
       temml.render(raw.slice(n, -n), node, { displayMode, throwOnError: true, trust: false })
     } catch (err) {
-      if (err instanceof temml.ParseError) continue
+      if (err instanceof temml.ParseError || err instanceof RangeError) continue
       throw err
     }
     node.className = displayMode ? 'math-block' : 'math-inline'

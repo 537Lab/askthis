@@ -466,3 +466,96 @@ test('history reopen supersedes pending selection capture', async () => {
   assert.deepEqual(h.sent.map(payload => payload.text), ['restore'])
   assert.ok(!h.calls.includes('start'))
 })
+
+test('native popup close releases the session and Escape monitor without hiding a destroyed window', async () => {
+  const calls = []
+  class Window extends EventEmitter {
+    webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler() {}, isLoading: () => true })
+    loadFile() {}
+    hide() { assert.fail('cannot hide a destroyed window') }
+  }
+  const { AskThisApp } = loadSource('src/main/app.ts', {
+    '@shared/i18n': {},
+    electron: { app: { getPath: () => '' }, screen: new EventEmitter(), BrowserWindow: Window },
+    './store': { ConfigStore: class { get() { return { windowWidth: 480 } } } },
+    './services/history': { HistoryStore: class {} },
+    './services/shortcuts': { unregisterEscapeGuard: () => calls.push('unregister') }
+  }, { process: { platform: 'linux' }, clearInterval: timer => calls.push(timer) })
+  const app = new AskThisApp()
+  const win = app.popup.ensureCreated({ file: 'popup.html' }, 'preload.js')
+  const loading = app.waitForLoad(win)
+  app.session = { dispose: () => calls.push('dispose') }
+  app.escMonitorTimer = 17
+  app.escapeGuardActive = true
+  Object.defineProperty(win, 'webContents', { get() { assert.fail('window destroyed') } })
+  win.emit('closed')
+  assert.equal(await loading, false)
+  assert.equal(app.popup.browserWindow, null)
+  assert.equal(app.session, null)
+  assert.equal(app.escMonitorTimer, null)
+  assert.equal(app.escapeGuardActive, false)
+  assert.deepEqual(calls.sort(), [17, 'dispose', 'unregister'])
+})
+
+test('restoring history refreshes the tray only when the active prompt changes', async () => {
+  const { AskThisApp } = loadSource('src/main/app.ts', {
+    electron: {}, '@shared/i18n': {}, './utils/paths': { rendererEntry() {}, preloadPath() {} }
+  })
+  const app = Object.create(AskThisApp.prototype)
+  const cfg = { prompts: [{ id: 'old' }, { id: 'new' }], activePromptId: 'old' }
+  app.store = { get: () => cfg, patch: patch => Object.assign(cfg, patch) }
+  const win = { show() {}, focus() {}, isDestroyed: () => false, webContents: { isLoading: () => false } }
+  app.popup = { ensureCreated: () => win, show() {}, isVisible: () => true, send() {} }
+  app.startEscMonitor = () => {}
+  const refreshed = []
+  app.refreshTray = () => refreshed.push(cfg.activePromptId)
+  for (const [id, promptId] of ['new', 'new', 'deleted'].entries()) {
+    await app.reopenHistoryEntry({ id: String(id), question: 'restore', promptId })
+  }
+  assert.deepEqual(refreshed, ['new'])
+})
+
+test('shortcut conflicts keep the working registration and allow retry, and failed writes roll back', () => {
+  const handlers = {}, active = new Set(), writes = []
+  const old = 'Alt+Shift+D', next = 'Alt+Shift+X'
+  let taken = next
+  const { AskThisApp } = loadSource('src/main/app.ts', {
+    '@shared/i18n': {}, './utils/paths': { isTrustedRendererUrl: () => true },
+    electron: {
+      ipcMain: { handle: (channel, fn) => { handlers[channel] = fn }, on() {} },
+      globalShortcut: {
+        register(accel) {
+          if (accel === taken) return false
+          active.add(accel)
+          return true
+        },
+        unregister: accel => active.delete(accel)
+      }
+    }
+  })
+  const app = Object.create(AskThisApp.prototype)
+  let saved = { shortcut: old }
+  app.store = {
+    get: () => saved, getPublic: () => saved,
+    patch(fields) { writes.push({ ...fields }); saved = { ...saved, ...fields } }
+  }
+  app.setupIpc()
+  app.registerHotkey()
+  const patch = fields => handlers['config:patch']({}, fields)
+  const status = () => handlers['app:shortcut-status']({})
+  assert.equal(patch({ shortcut: next }).shortcut, old)
+  assert.equal(status().ok, true)
+  assert.deepEqual(writes, [])
+  patch({ shortcut: next, theme: 'dark' })
+  assert.deepEqual(writes, [{ theme: 'dark' }])
+  assert.deepEqual([...active], [old])
+  taken = null
+  assert.equal(patch({ shortcut: next }).shortcut, next)
+  assert.equal(status().ok, true)
+  assert.deepEqual([...active], [next])
+  app.store.patch = () => { throw new Error('disk full') }
+  assert.throws(() => patch({ shortcut: old }), /disk full/)
+  assert.deepEqual([...active], [next])
+  assert.equal(status().accelerator, next)
+  assert.equal(status().ok, true)
+})

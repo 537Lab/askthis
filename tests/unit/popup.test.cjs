@@ -760,3 +760,36 @@ test('only the last multi-turn answer offers copy thread, matching Cmd/Ctrl+Alt+
     }
   }
 })
+
+test('cold popup receives activation and the first stream before React renders', () => {
+  const { usePopupStore } = loadSource('src/renderer/src/popup/state.ts')
+  const getState = usePopupStore.getState
+  let activate, query
+  const popup = {
+    onActivate(fn) { assert.equal(activate, undefined); activate = fn },
+    onQueryEvent(fn) { assert.equal(query, undefined); query = fn }
+  }
+  const config = { get: async () => ({}), onChanged: () => () => {} }
+  loadSource('src/renderer/src/popup/main.tsx', {
+    './state': { usePopupStore: Object.assign(select => select(getState()), { getState }) },
+    react: { ...React, useEffect: effect => effect() },
+    '@shared/i18n': { resolveLocale: () => 'en-US' },
+    '../shared/ui': { LocaleProvider: () => null }, '../shared/icons': {}, '../shared/markdown': {},
+    '../shared/theme.css': {}, '../shared/components.css': {}, './styles.css': {},
+    'react-dom/client': { createRoot() {
+      activate({ text: 'first', source: 'selection', autoQuery: true })
+      query({ type: 'start', requestId: 'r1', model: 'early' })
+      return { render(element) {
+        const store = getState()
+        assert.equal(store.activationSeq, 1)
+        assert.equal(store.turns[0].q, 'first')
+        assert.equal(store.model, 'early')
+        assert.equal(store.status, 'streaming')
+        element.type() // Mount App and run effects; a second subscription would fail above.
+      } }
+    } }
+  }, { window: { api: { popup, config } }, navigator: { language: 'en-US' }, document: { getElementById: () => ({}) } })
+  query({ type: 'delta', requestId: 'r1', channel: 'text', delta: 'answer' })
+  query({ type: 'done', requestId: 'r1', elapsedMs: 123 })
+  assert.equal(getState().completed.a, 'answer')
+})

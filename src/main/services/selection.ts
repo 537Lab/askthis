@@ -1,5 +1,5 @@
 import { clipboard, ClipboardItem } from 'electron'
-import { execFile } from 'node:child_process'
+import { execFile, type ExecFileException } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { CaptureSource, SelectionMode } from '@shared/types'
 import { sleep } from '../utils/fs'
@@ -22,21 +22,22 @@ export async function captureText(mode: SelectionMode, clipboardFallback = false
   // auto: selected text first; clipboard only when the user allows the fallback
   const selected = await readSelectedText()
   if (selected) return { text: selected, source: 'selection' }
-  if (!clipboardFallback) return { text: '', source: 'none' }
+  if (selected === undefined || !clipboardFallback) return { text: '', source: 'none' }
   const t = (await clipboard.readText().catch(() => '')).trim()
   return t ? { text: t, source: 'clipboard' } : { text: '', source: 'none' }
 }
 
 /* ============================== selection readers ============================== */
 
-async function readSelectedText(): Promise<string | null> {
+// null means no selection. An unverified copy must also suppress clipboard fallback.
+async function readSelectedText(): Promise<string | null | undefined> {
   try {
     if (process.platform === 'darwin') return await readSelectedMac()
     if (process.platform === 'win32') return await readSelectedWindows()
     return await readSelectedLinux()
   } catch (err) {
     console.warn('[selection] read failed:', err)
-    return null
+    return undefined
   }
 }
 
@@ -68,20 +69,32 @@ function run() {
   }
 }`
 
-// 通过 NSPasteboard.changeCount 精确判定模拟 ⌘C 是否实际写入了新内容，
-// 既能识别与剪贴板重复的选区，也能在无选区时快速结束轮询。
-// (保留 keystroke "c" 注释标识以兼容单测命令识别)
+const MAC_COUNT_SCRIPT = `
+ObjC.import('Cocoa');
+Number($.NSPasteboard.generalPasteboard.changeCount)`
+
 const MAC_COPY_SCRIPT = `
 ObjC.import('Cocoa');
-function run() {
+function run(argv) {
   const pb = $.NSPasteboard.generalPasteboard;
-  const before = Number(pb.changeCount);
-  /* keystroke "c" */
-  Application('System Events').keystroke("c", { using: "command down" });
+  const before = Number(argv[0]);
+  const events = Application('System Events');
+  if (Number(pb.changeCount) !== before) return 'ASKTHIS_CONFLICT';
+  events.keystroke("c", { using: "command down" });
   const deadline = Date.now() + 360;
   while (Date.now() < deadline) {
     delay(0.025);
-    if (Number(pb.changeCount) !== before) return 'ASKTHIS_COPIED';
+    const count = Number(pb.changeCount);
+    if (count === before) continue;
+    if (count !== before + 1) return 'ASKTHIS_CONFLICT';
+    let text;
+    try {
+      text = ObjC.unwrap(pb.stringForType($.NSPasteboardTypeString)) || '';
+    } catch (_) {
+      return 'ASKTHIS_FAILED ' + count;
+    }
+    if (Number(pb.changeCount) !== count) return 'ASKTHIS_CONFLICT';
+    return 'ASKTHIS_COPIED ' + count + '\\n' + text;
   }
   return 'ASKTHIS_UNCHANGED';
 }`
@@ -98,19 +111,12 @@ async function readSelectedMac(): Promise<string | null> {
     /* fall through to the copy-based path */
   }
 
-  // Path B: simulate ⌘C and read the clipboard, restoring it afterwards.
-  return await readViaCopy(async () => {
-    const { stdout } = await pExecFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', MAC_COPY_SCRIPT], {
-      timeout: 1500
-    })
-    const flag = stdout.trim()
-    if (flag === 'ASKTHIS_COPIED') return 'copied'
-    if (flag === 'ASKTHIS_UNCHANGED') return 'unchanged'
-    throw new Error('Unexpected macOS copy result: ' + flag)
-  })
+  return readViaCopy()
 }
 
 /* ------------------------------ Windows ------------------------------ */
+
+const WIN_ARGS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command']
 
 const WIN_UIA_SCRIPT = `
 $ErrorActionPreference = 'SilentlyContinue'
@@ -139,25 +145,64 @@ if ([string]::IsNullOrEmpty($text)) {
   Write-Output ('ASKTHIS_TEXT' + "\`n" + $text)
 }`
 
-// Sends Ctrl+C via keybd_event (works in any focused window, no focus stealing).
+const WIN_SEQUENCE_API = `[DllImport("user32.dll")]
+public static extern uint GetClipboardSequenceNumber();`
+
+const WIN_COUNT_SCRIPT = `
+$api = Add-Type -MemberDefinition '${WIN_SEQUENCE_API}' -Name Clipboard -Namespace AskThis -PassThru
+$api::GetClipboardSequenceNumber()`
+
 const WIN_COPY_SCRIPT = `
+$ErrorActionPreference = 'Stop'
 $signature = @'
+${WIN_SEQUENCE_API}
+[DllImport("user32.dll")]
+public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll")]
+public static extern System.IntPtr GetClipboardOwner();
+[DllImport("user32.dll")]
+public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint processId);
 [DllImport("user32.dll")]
 public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, System.UIntPtr dwExtraInfo);
 '@
 $kb = Add-Type -MemberDefinition $signature -Name 'AskThisKeyboard' -Namespace 'AskThis' -PassThru
+[uint32]$target = 0
+[void]$kb::GetWindowThreadProcessId($kb::GetForegroundWindow(), [ref]$target)
+if ($kb::GetClipboardSequenceNumber() -ne $before) { return 'ASKTHIS_CONFLICT' }
 $kb::keybd_event(0x11, 0, 0, [System.UIntPtr]::Zero)
 $kb::keybd_event(0x43, 0, 0, [System.UIntPtr]::Zero)
 Start-Sleep -Milliseconds 30
 $kb::keybd_event(0x43, 0, 2, [System.UIntPtr]::Zero)
-$kb::keybd_event(0x11, 0, 2, [System.UIntPtr]::Zero)`
+$kb::keybd_event(0x11, 0, 2, [System.UIntPtr]::Zero)
+$timer = [Diagnostics.Stopwatch]::StartNew()
+$seen = $null
+$stable = 0
+do {
+  $count = $kb::GetClipboardSequenceNumber()
+  if ($count -ne $before) {
+    # One copy can publish multiple formats, so verify the writer and wait 2 stable polls.
+    [uint32]$owner = 0
+    [void]$kb::GetWindowThreadProcessId($kb::GetClipboardOwner(), [ref]$owner)
+    if (!$owner -or $owner -ne $target) { return 'ASKTHIS_CONFLICT' }
+    if ($count -eq $seen) {
+      $stable++
+      if ($stable -ge 1) { return "ASKTHIS_COPIED $count" }
+    } else {
+      $seen = $count
+      $stable = 0
+    }
+  }
+  Start-Sleep -Milliseconds 35
+} while ($timer.ElapsedMilliseconds -lt 800)
+if ($seen -ne $null) { return "ASKTHIS_COPIED $seen" }
+return 'ASKTHIS_UNCHANGED'`
 
 async function readSelectedWindows(): Promise<string | null> {
   // Path A: UI Automation text pattern (no clipboard side effects).
   try {
     const { stdout } = await pExecFile(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', WIN_UIA_SCRIPT],
+      [...WIN_ARGS, WIN_UIA_SCRIPT],
       { timeout: 2500, windowsHide: true }
     )
     const normalized = stdout.replace(/\r\n/g, '\n')
@@ -169,14 +214,7 @@ async function readSelectedWindows(): Promise<string | null> {
     /* fall through */
   }
 
-  // Path B: simulate Ctrl+C + clipboard.
-  return await readViaCopy(async () => {
-    await pExecFile(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', WIN_COPY_SCRIPT],
-      { timeout: 2500, windowsHide: true }
-    )
-  })
+  return readViaCopy()
 }
 
 /* ------------------------------ Linux (best effort) ------------------------------ */
@@ -196,9 +234,7 @@ async function readSelectedLinux(): Promise<string | null> {
   // Only captureText may read the regular clipboard on Wayland, after user opt-in.
   if (wayland) return null
   try {
-    return await readViaCopy(async () => {
-      await pExecFile('xdotool', ['key', '--clearmodifiers', 'ctrl+c'], { timeout: 1500 })
-    })
+    return await readViaCopy()
   } catch {
     return null
   }
@@ -206,11 +242,19 @@ async function readSelectedLinux(): Promise<string | null> {
 
 /* ------------------------------ shared copy path ------------------------------ */
 
-/**
- * Waits for the clipboard to change after a simulated copy keystroke,
- * restores the previous clipboard content and returns the copied text.
- */
-async function readViaCopy(sendCopy: () => Promise<'copied' | 'unchanged' | void>): Promise<string | null> {
+async function clipboardSequence(): Promise<number> {
+  const { stdout } = process.platform === 'darwin'
+    ? await pExecFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', MAC_COUNT_SCRIPT], { timeout: 1500 })
+    : await pExecFile('powershell.exe', [...WIN_ARGS, WIN_COUNT_SCRIPT], { timeout: 5000, windowsHide: true })
+  const count = Number(stdout)
+  if (!/^\d+$/.test(stdout.trim()) || (process.platform === 'win32' && count === 0)) {
+    throw new Error('Invalid clipboard sequence')
+  }
+  return count
+}
+
+async function readViaCopy(): Promise<string | null> {
+  const before = process.platform === 'darwin' || process.platform === 'win32' ? await clipboardSequence() : null
   // Materialize every payload before copying: native ClipboardItems may refer
   // to the current pasteboard rather than retaining their own data.
   const items = await clipboard.read()
@@ -218,18 +262,39 @@ async function readViaCopy(sendCopy: () => Promise<'copied' | 'unchanged' | void
     Object.fromEntries(await Promise.all(item.types.map(async (type) => [type, await item.getType(type)])))
   )))
 
-  let restore = true
+  let expected: number | undefined
   try {
-    // An empty baseline distinguishes a fresh copy from identical old text.
-    // macOS already detects identical copies with NSPasteboard.changeCount.
-    if (process.platform !== 'darwin') clipboard.clear()
-    const copyState = await sendCopy()
-    if (copyState === 'unchanged') {
-      restore = false
-      return null
+    if (before !== null) {
+      const mac = process.platform === 'darwin'
+      const command = mac
+        ? pExecFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', MAC_COPY_SCRIPT, String(before)], { timeout: 1500 })
+        : pExecFile('powershell.exe', [...WIN_ARGS, `$before = ${before}\n${WIN_COPY_SCRIPT}`], {
+            timeout: 5000, windowsHide: true
+          })
+      // A failed child may have emitted the copy sequence before exiting.
+      // Use it only for restoration. Never infer ownership from a single change.
+      let failed = false
+      const { stdout } = await command.catch((err: ExecFileException) => {
+        if (!err.stdout) throw err
+        failed = true
+        return { stdout: err.stdout.toString() }
+      })
+      if (stdout.trim() === 'ASKTHIS_CONFLICT') throw new Error('Clipboard changed during copy')
+      if (!failed && stdout.trim() === 'ASKTHIS_UNCHANGED') {
+        if (await clipboardSequence() !== before) throw new Error('Clipboard changed after copy timeout')
+        return null
+      }
+      const copied = /^ASKTHIS_(COPIED|FAILED) (\d+)(?:\r?\n([\s\S]*))?$/.exec(stdout)
+      if (!copied || Number(copied[2]) === before) throw new Error('Unexpected copy result')
+      expected = Number(copied[2])
+      if (failed || copied[1] === 'FAILED' || (mac && copied[3] === undefined)) throw new Error('Copy failed')
+      const text = mac ? copied[3] : await clipboard.readText()
+      return text.trim() || null
     }
-    if (copyState === 'copied') return (await clipboard.readText()).trim() || null
 
+    // X11 has no native sequence check here. Keep the empty baseline for repeated text.
+    clipboard.clear()
+    await pExecFile('xdotool', ['key', '--clearmodifiers', 'ctrl+c'], { timeout: 1500 })
     const start = Date.now()
     while (Date.now() - start < 800) {
       await sleep(35)
@@ -237,8 +302,16 @@ async function readViaCopy(sendCopy: () => Promise<'copied' | 'unchanged' | void
       if (now !== '') return now.trim() || null
     }
     return null
+  } catch (err) {
+    if (expected === undefined) throw err
+    // Explicit fallback remains safe only if the matching snapshot is restored below.
+    console.warn('[selection] copy failed:', err)
+    return null
   } finally {
-    if (restore) {
+    if (before === null || expected !== undefined) {
+      if (expected !== undefined && await clipboardSequence() !== expected) {
+        throw new Error('Clipboard changed before restore')
+      }
       if (snapshot.length) await clipboard.write(snapshot)
       else clipboard.clear()
     }

@@ -17,7 +17,14 @@ import {
   LEGACY_BUILTIN_PROMPT_SYSTEMS_V2,
   createDefaultConfig
 } from '@shared/defaults'
-import { PROVIDER_PRESETS, providerFromPreset } from '@shared/presets'
+import {
+  ADHD_READ_PROMPT,
+  EXAM_TRANSLATE_PROMPT,
+  STEP_TRACE_PROMPT,
+  UNSLOP_ZH_PROMPT,
+  PROVIDER_PRESETS,
+  providerFromPreset
+} from '@shared/presets'
 import { ensureDir, writeFileAtomic } from './utils/fs'
 
 const REASONING_LEVELS: ReasoningLevel[] = ['off', 'low', 'medium', 'high', 'max']
@@ -88,17 +95,26 @@ export class ConfigStore {
     if (!this.firstRun && (!raw || typeof raw !== 'object' || Array.isArray(raw))) {
       throw new Error('Invalid configuration object')
     }
+    if (raw) this.migrateRawConfig(raw)
+    this.config = raw ? this.sanitize({ ...createDefaultConfig(), ...raw }) : this.seed()
+    this.persistConfig() // normalise + migrate on disk
+    // NOTE: secrets are NOT loaded here — see initSecrets(). Deferring the
+    // keychain access keeps a possible authorization prompt (which can appear
+    // after app updates) from blocking application startup.
+  }
+
+  private migrateRawConfig(raw: Partial<AppConfig>): void {
     // v1 wrote clipboardFallback=true by default, with no record of opt-in.
     // Migrate only auto capture; explicit clipboard/manual modes stay intact.
     // Once versioned, a newly enabled fallback remains an explicit user choice.
-    if (raw && (typeof raw.version !== 'number' || raw.version < 2) &&
+    if ((typeof raw.version !== 'number' || raw.version < 2) &&
         (raw.selectionMode === undefined || raw.selectionMode === 'auto')) {
       raw.clipboardFallback = false
     }
     // v3 improves built-in prompt wording (explicit response language & general-definition-first
     // accuracy). Only upgrade entries whose system text still matches the exact v1/v2 default so
     // user customisations, renames, templates, ordering, and deletions stay untouched.
-    if (raw && (typeof raw.version !== 'number' || raw.version < 3) && Array.isArray(raw.prompts)) {
+    if ((typeof raw.version !== 'number' || raw.version < 3) && Array.isArray(raw.prompts)) {
       const builtinById = new Map(BUILTIN_PROMPTS.map((p) => [p.id, p]))
       raw.prompts = raw.prompts.map((p) => {
         if (!p || typeof p !== 'object' || typeof p.id !== 'string' || typeof p.system !== 'string') return p
@@ -110,11 +126,21 @@ export class ConfigStore {
         return next ? { ...p, system: next.system } : p
       })
     }
-    this.config = raw ? this.sanitize({ ...createDefaultConfig(), ...raw }) : this.seed()
-    this.persistConfig() // normalise + migrate on disk
-    // NOTE: secrets are NOT loaded here — see initSecrets(). Deferring the
-    // keychain access keeps a possible authorization prompt (which can appear
-    // after app updates) from blocking application startup.
+    if ((typeof raw.version !== 'number' || raw.version < 4) && Array.isArray(raw.prompts) &&
+        !raw.prompts.some((p) => p?.id === ADHD_READ_PROMPT.id)) {
+      raw.prompts = [...raw.prompts, ADHD_READ_PROMPT]
+    }
+    if ((typeof raw.version !== 'number' || raw.version < 5) && Array.isArray(raw.prompts)) {
+      const prompts = raw.prompts
+      const missing = [EXAM_TRANSLATE_PROMPT, STEP_TRACE_PROMPT].filter(
+        (preset) => !prompts.some((p) => p?.id === preset.id)
+      )
+      raw.prompts = [...prompts, ...missing]
+    }
+    if ((typeof raw.version !== 'number' || raw.version < 6) && Array.isArray(raw.prompts) &&
+        !raw.prompts.some((p) => p?.id === UNSLOP_ZH_PROMPT.id)) {
+      raw.prompts = [...raw.prompts, UNSLOP_ZH_PROMPT]
+    }
   }
 
   /**
@@ -146,6 +172,7 @@ export class ConfigStore {
   private secretsInitialized = false
   private encryptionAvailable: boolean | null = null
   private firstRun = false
+  private pendingKeyRevocations = new Set<string>()
 
   /** True when the config file did not exist yet (fresh install). */
   get isFirstRun(): boolean {
@@ -183,7 +210,14 @@ export class ConfigStore {
           Object.values(obj).some((v) => typeof v !== 'string')) {
         throw new Error('Invalid stored keys')
       }
-      this.keys = new Map(Object.entries(obj).filter(([, v]) => typeof v === 'string' && v.length > 0))
+      const revokedAny = Object.keys(obj).some((k) => this.pendingKeyRevocations.has(k))
+      this.keys = new Map(Object.entries(obj).filter(([k, v]) => typeof v === 'string' && v.length > 0 && !this.pendingKeyRevocations.has(k)))
+      if (revokedAny) {
+        if (!this.saveSecrets(this.keys, this.config.allowPlaintextSecrets)) {
+          return false
+        }
+      }
+      this.pendingKeyRevocations.clear()
       return true
     } catch (err) {
       console.warn('[store] failed to load secrets:', err)
@@ -262,16 +296,52 @@ export class ConfigStore {
 
   patch(patch: ConfigPatch): void {
     const { secrets, ...rest } = patch
+    if (Object.hasOwn(rest, 'providers') && !Array.isArray(rest.providers)) {
+      throw new Error('Invalid providers payload')
+    }
+    if (Object.hasOwn(rest, 'version')) this.migrateRawConfig(rest)
     const next = this.sanitize({ ...this.config, ...rest })
-    let nextKeys = this.keys
-    if (secrets || next.allowPlaintextSecrets !== this.config.allowPlaintextSecrets) {
+    const originOf = (value: string): string | null => {
+      try {
+        return new URL(value).origin
+      } catch {
+        return null
+      }
+    }
+    const changedOrigins: string[] = []
+    const removedProviders: string[] = []
+    if (Array.isArray(rest.providers)) {
+      const previous = new Map(this.config.providers.map((p) => [p.id, p.baseUrl]))
+      const nextIds = new Set(next.providers.map((p) => p.id))
+      for (const { id, baseUrl } of next.providers) {
+        const old = previous.get(id)
+        if (old === undefined || old === baseUrl) continue
+        const oldOrigin = originOf(old)
+        if (oldOrigin === null || oldOrigin !== originOf(baseUrl)) {
+          changedOrigins.push(id)
+        }
+      }
+      for (const id of previous.keys()) {
+        if (!nextIds.has(id)) removedProviders.push(id)
+      }
+    }
+    const updateSecrets = secrets || next.allowPlaintextSecrets !== this.config.allowPlaintextSecrets
+    if (updateSecrets || changedOrigins.length) {
       this.initSecrets()
       if (!this.secretsInitialized) throw new Error('Stored keys could not be loaded; refusing to overwrite them')
+    }
+    const revokeNow = this.secretsInitialized ? [...changedOrigins, ...removedProviders] : changedOrigins
+    let nextKeys = this.keys
+    if (updateSecrets || revokeNow.some((id) => this.keys.has(id))) {
       nextKeys = new Map(this.keys)
+      for (const id of revokeNow) nextKeys.delete(id)
       for (const [providerId, value] of Object.entries(secrets ?? {})) {
         if (value === null) nextKeys.delete(providerId)
         else if (typeof value === 'string' && value.length > 0) nextKeys.set(providerId, value)
       }
+    }
+    if (!this.secretsInitialized) {
+      for (const id of removedProviders) this.pendingKeyRevocations.add(id)
     }
     this.persistConfig(next)
     if (nextKeys !== this.keys) {

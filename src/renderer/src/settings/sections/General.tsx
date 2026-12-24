@@ -74,6 +74,27 @@ export function GeneralSection(): React.JSX.Element {
         if (Object.hasOwn(parsed, k)) nextPatch[k] = parsed[k]
       }
       if (!Object.keys(nextPatch).length) throw new Error('empty')
+      if (Object.hasOwn(nextPatch, 'providers')) {
+        const list = nextPatch.providers
+        if (!Array.isArray(list) || !list.every((p) =>
+          p && typeof p === 'object' && !Array.isArray(p) &&
+          typeof (p as Record<string, unknown>).id === 'string' &&
+          ((p as Record<string, unknown>).id as string).trim() !== '' &&
+          typeof (p as Record<string, unknown>).baseUrl === 'string'
+        )) throw new Error('invalid')
+      }
+      if (Object.hasOwn(nextPatch, 'prompts')) {
+        const list = nextPatch.prompts
+        if (!Array.isArray(list) || !list.every((p) =>
+          p && typeof p === 'object' && !Array.isArray(p) &&
+          typeof (p as Record<string, unknown>).id === 'string' &&
+          ((p as Record<string, unknown>).id as string).trim() !== '' &&
+          typeof (p as Record<string, unknown>).name === 'string' &&
+          typeof (p as Record<string, unknown>).system === 'string' &&
+          typeof (p as Record<string, unknown>).template === 'string'
+        )) throw new Error('invalid')
+      }
+      nextPatch.version = parsed.version ?? 1
       await patch(nextPatch)
       setImportNote({ ok: true, text: t('config.importSuccess') })
     } catch {

@@ -1,5 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
+const { runInNewContext } = require('node:vm')
 const { loadSource } = require('./load-source.cjs')
 
 class ClipboardItem {
@@ -13,7 +14,7 @@ class ClipboardItem {
   }
 }
 
-function selectionHarness({ probe = 'ASKTHIS_EMPTY', platform = 'darwin', sessionType = 'wayland', primary = {}, oldText = 'old clipboard', oldData = { 'text/plain': oldText }, copiedText, copyError = false, copyResult, snapshotError = false } = {}) {
+function selectionHarness({ probe = 'ASKTHIS_EMPTY', platform = 'darwin', sessionType = 'wayland', primary = {}, oldText = 'old clipboard', oldData = { 'text/plain': oldText }, copiedText, copyError = false, copyResult, snapshotError = false, race, externalText = 'new user copy', readError = false } = {}) {
   const commands = []
   const writes = []
   let text = oldText
@@ -21,6 +22,12 @@ function selectionHarness({ probe = 'ASKTHIS_EMPTY', platform = 'darwin', sessio
   let reads = 0
   let snapshots = 0
   const warnings = []
+  let sequence = 40
+  const publish = value => {
+    sequence++
+    text = value
+    items = [new ClipboardItem({ 'text/plain': value })]
+  }
   const execFile = (file, args, options, callback) => {
     const script = args.join(' ')
     if (platform === 'linux') {
@@ -30,16 +37,52 @@ function selectionHarness({ probe = 'ASKTHIS_EMPTY', platform = 'darwin', sessio
         return callback(null, primary[file], '')
       }
     } else commands.push(script)
-    const copy = script.includes('keystroke "c"') || file === 'xdotool' || script.includes('keybd_event')
-    if (copy && copiedText !== undefined) {
-      text = copiedText
-      items = [new ClipboardItem({ 'text/plain': copiedText })]
+    const copy = script.includes('.keystroke(') || file === 'xdotool' || script.includes('keybd_event')
+    if (!copy) {
+      if (script.includes('changeCount') || script.includes('GetClipboardSequenceNumber')) {
+        if (commands.length > 2 && race === 'before-restore') publish(externalText)
+        return callback(null, String(sequence), '')
+      }
+      return callback(null, probe, '')
     }
-    const result = copyResult ?? (platform === 'darwin' ? (copiedText === undefined ? 'ASKTHIS_UNCHANGED' : 'ASKTHIS_COPIED') : '')
-    callback(copy && copyError ? new Error('copy unavailable') : null, copy ? result : probe, '')
+    const sendCopy = () => {
+      if (copiedText !== undefined) publish(copiedText)
+    }
+    let result = ''
+    if (platform === 'darwin') {
+      const pb = {
+        get changeCount() { return sequence },
+        stringForType() {
+          if (readError) throw new Error('read unavailable')
+          const value = text
+          if (race === 'during-copy') publish(externalText)
+          return value
+        }
+      }
+      let now = 0
+      result = runInNewContext(args[3] + '\nrun(argv)', {
+        argv: args.slice(4), ObjC: { import() {}, unwrap: v => v },
+        $: { NSPasteboard: { generalPasteboard: pb } },
+        Application: () => ({ keystroke: sendCopy }),
+        Date: { now: () => now }, delay: seconds => { now += seconds * 1000 }
+      })
+    } else if (platform === 'win32') {
+      const before = Number(/\$before = (\d+)/.exec(script)[1])
+      if (sequence !== before) return callback(null, 'ASKTHIS_CONFLICT', '')
+      sendCopy()
+      if (race === 'during-copy') {
+        publish(externalText)
+        result = 'ASKTHIS_CONFLICT'
+      } else {
+        result = sequence === before ? 'ASKTHIS_UNCHANGED' : 'ASKTHIS_COPIED ' + sequence + '\r\n'
+      }
+    } else sendCopy()
+    if (race === 'command-failure') publish(externalText)
+    callback(copyError ? new Error('copy unavailable') : null, copyResult ?? result, '')
   }
   execFile[require('node:util').promisify.custom] = (file, args, options) => new Promise((resolve, reject) => {
-    execFile(file, args, options, (error, stdout, stderr) => error ? reject(error) : resolve({ stdout, stderr }))
+    execFile(file, args, options, (error, stdout, stderr) =>
+      error ? reject(Object.assign(error, { stdout, stderr })) : resolve({ stdout, stderr }))
   })
   const clipboard = {
     readText: async () => { reads++; return text },
@@ -47,7 +90,9 @@ function selectionHarness({ probe = 'ASKTHIS_EMPTY', platform = 'darwin', sessio
     read: async () => {
       snapshots++
       if (snapshotError) throw new Error('clipboard unavailable')
-      return items
+      const snapshot = items
+      if (race === 'before-copy') publish(externalText)
+      return snapshot
     },
     write: async (value) => {
       items = value
@@ -89,7 +134,7 @@ test('unsupported AX still copies a fresh selection and restores old clipboard',
   const result = await h.captureText('auto')
   assert.equal(result.text, 'copied selection')
   assert.equal(result.source, 'selection')
-  assert.equal(h.commands.length, 2)
+  assert.equal(h.commands.length, 4)
   assert.deepEqual(h.writes, ['old clipboard'])
 })
 
@@ -148,12 +193,75 @@ test('Windows unsupported UIA still copies via keybd_event and restores old clip
   const result = await h.captureText('auto')
   assert.equal(result.text, 'win selection')
   assert.equal(result.source, 'selection')
-  assert.equal(h.commands.length, 2)
+  assert.equal(h.commands.length, 4)
   assert.deepEqual(h.writes, ['old clipboard'])
 })
 
+test('macOS returns the text bound to changeCount without rereading the clipboard', async () => {
+  const h = selectionHarness({ probe: 'ASKTHIS_UNKNOWN', copiedText: ' 多行\nsecond line ' })
+  const result = await h.captureText('auto')
+  assert.equal(result.text, '多行\nsecond line')
+  assert.equal(h.reads, 0)
+  assert.deepEqual(h.writes, ['old clipboard'])
+})
+
+test('macOS pasteboard read failure after copy restores the snapshot', async () => {
+  const h = selectionHarness({ probe: 'ASKTHIS_UNKNOWN', copiedText: 'selected', readError: true })
+  assert.equal((await h.captureText('auto')).source, 'none')
+  assert.deepEqual(h.writes, ['old clipboard'])
+  assert.equal(h.warnings.length, 1)
+})
+
+for (const platform of ['darwin', 'win32']) {
+  for (const race of ['before-copy', 'during-copy', 'before-restore']) {
+    test(`${platform} concurrent write ${race} prevents selection, fallback and snapshot restore`, async () => {
+      const h = selectionHarness({ platform, probe: 'ASKTHIS_UNKNOWN', copiedText: 'selected', race })
+      const result = await h.captureText('auto', true)
+      assert.equal(result.source, 'none')
+      assert.equal(result.text, '')
+      assert.equal(h.text, 'new user copy')
+      assert.deepEqual(h.writes, [])
+      if (platform === 'win32') {
+        assert.match(h.commands[2], /GetClipboardSequenceNumber\(\) -ne \$before/)
+        assert.match(h.commands[2], /GetClipboardOwner\(\)/)
+        assert.match(h.commands[2], /\$stable\+\+/)
+      }
+    })
+  }
+
+  test(`${platform} same-text concurrent write is detected by sequence even with an empty snapshot`, async () => {
+    const h = selectionHarness({ platform, probe: 'ASKTHIS_UNKNOWN', copiedText: 'same', externalText: 'same', race: 'before-restore' })
+    h.clipboard.read = async () => []
+    const result = await h.captureText('auto')
+    assert.equal(result.source, 'none')
+    assert.equal(h.text, 'same')
+  })
+
+  test(`${platform} copy failure cannot overwrite a subsequent user write`, async () => {
+    const h = selectionHarness({ platform, probe: 'ASKTHIS_UNKNOWN', copiedText: 'selected', copyError: true, race: 'before-restore' })
+    assert.equal((await h.captureText('auto', true)).source, 'none')
+    assert.equal(h.text, 'new user copy')
+    assert.deepEqual(h.writes, [])
+  })
+
+  test(`${platform} explicit fallback after a verified copy failure uses the restored snapshot`, async () => {
+    const h = selectionHarness({ platform, probe: 'ASKTHIS_UNKNOWN', copiedText: 'selected', copyError: true })
+    const result = await h.captureText('auto', true)
+    assert.equal(result.source, 'clipboard')
+    assert.equal(result.text, 'old clipboard')
+    assert.deepEqual(h.writes, ['old clipboard'])
+  })
+
+  test(`${platform} failed command without a copy stamp cannot claim a single external write`, async () => {
+    const h = selectionHarness({ platform, probe: 'ASKTHIS_UNKNOWN', copyError: true, copyResult: '', race: 'command-failure' })
+    assert.equal((await h.captureText('auto', true)).source, 'none')
+    assert.equal(h.text, 'new user copy')
+    assert.deepEqual(h.writes, [])
+  })
+}
+
 test('macOS changeCount detects repeated selection matching old clipboard and skips empty unchanged copy', async () => {
-  const h = selectionHarness({ probe: 'ASKTHIS_UNKNOWN', oldText: 'same text', copiedText: 'same text', copyResult: 'ASKTHIS_COPIED\n' })
+  const h = selectionHarness({ probe: 'ASKTHIS_UNKNOWN', oldText: 'same text', copiedText: 'same text' })
   const copied = await h.captureText('auto')
   assert.equal(copied.text, 'same text')
   assert.equal(copied.source, 'selection')
@@ -172,7 +280,7 @@ for (const [name, oldData] of [
   ['bookmark and custom format', { 'electron application/bookmark': { title: 'saved', url: 'https://example.test' }, 'electron application/osclipboard;format="custom"': new Blob(['raw bytes']) }]
 ]) {
   test(`copy fallback restores every ${name} clipboard payload`, async () => {
-    const h = selectionHarness({ probe: 'ASKTHIS_UNKNOWN', oldText: oldData['text/plain'] ?? '', oldData, copiedText: 'selected', copyResult: 'ASKTHIS_COPIED' })
+    const h = selectionHarness({ probe: 'ASKTHIS_UNKNOWN', oldText: oldData['text/plain'] ?? '', oldData, copiedText: 'selected' })
     const result = await h.captureText('auto')
     assert.equal(result.text, 'selected')
     assert.equal(result.source, 'selection')
@@ -189,13 +297,14 @@ for (const [name, oldData] of [
 test('failed clipboard snapshot aborts before sending a destructive copy', async () => {
   const h = selectionHarness({ probe: 'ASKTHIS_UNKNOWN', snapshotError: true, copiedText: 'selected' })
   assert.equal((await h.captureText('auto')).source, 'none')
-  assert.equal(h.commands.length, 1)
+  assert.equal(h.commands.length, 2)
+  assert.ok(h.commands[1].includes('changeCount'))
   assert.equal(h.text, 'old clipboard')
   assert.equal(h.warnings.length, 1)
 })
 
 test('clipboard payloads are materialized before the copy replaces their backing store', async () => {
-  const h = selectionHarness({ probe: 'ASKTHIS_UNKNOWN', copiedText: 'selected', copyResult: 'ASKTHIS_COPIED' })
+  const h = selectionHarness({ probe: 'ASKTHIS_UNKNOWN', copiedText: 'selected' })
   h.clipboard.read = async () => [{ types: ['text/plain'], getType: async () => new Blob([h.text]) }]
   assert.equal((await h.captureText('auto')).text, 'selected')
   assert.equal(h.text, 'old clipboard')
@@ -212,13 +321,14 @@ test('failed payload snapshot aborts before any clipboard mutation', async () =>
   const h = selectionHarness({ probe: 'ASKTHIS_UNKNOWN', copiedText: 'selected' })
   h.clipboard.read = async () => [{ types: ['image/png'], getType: async () => { throw new Error('payload unavailable') } }]
   assert.equal((await h.captureText('auto')).source, 'none')
-  assert.equal(h.commands.length, 1)
+  assert.equal(h.commands.length, 2)
+  assert.ok(h.commands[1].includes('changeCount'))
   assert.equal(h.text, 'old clipboard')
   assert.equal(h.warnings.length, 1)
 })
 
 test('copying into an initially empty clipboard restores it to empty', async () => {
-  const h = selectionHarness({ probe: 'ASKTHIS_UNKNOWN', oldText: '', copiedText: 'selected', copyResult: 'ASKTHIS_COPIED' })
+  const h = selectionHarness({ probe: 'ASKTHIS_UNKNOWN', oldText: '', copiedText: 'selected' })
   h.clipboard.read = async () => []
   assert.equal((await h.captureText('auto')).text, 'selected')
   assert.equal(h.text, '')
@@ -226,7 +336,7 @@ test('copying into an initially empty clipboard restores it to empty', async () 
 })
 
 test('clipboard read failure after copying restores all original data', async () => {
-  const h = selectionHarness({ probe: 'ASKTHIS_UNKNOWN', copiedText: 'selected', copyResult: 'ASKTHIS_COPIED' })
+  const h = selectionHarness({ platform: 'win32', probe: 'ASKTHIS_UNKNOWN', copiedText: 'selected' })
   h.clipboard.readText = async () => { throw new Error('read unavailable') }
   assert.equal((await h.captureText('auto')).source, 'none')
   assert.equal(h.text, 'old clipboard')

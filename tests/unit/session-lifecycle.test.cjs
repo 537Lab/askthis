@@ -58,7 +58,7 @@ function harness(stream, {
         return stream(opts, requests.length)
       }
     },
-    '../utils/fs': { sleep }
+    'node:timers/promises': { setTimeout: sleep }
   }, {
     console: { ...console, error() {} }
   })
@@ -773,4 +773,89 @@ test('a failed retry before first text keeps the visible partial and its origina
     { role: 'user', content: 'T1:Q1' }, { role: 'assistant', content: 'partial' },
     { role: 'user', content: 'continue' }
   ])
+})
+
+test('first delta is immediate, then frames merge by channel and flush before done', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const finish = deferred()
+  const h = harness(() => finish.promise)
+  const pending = h.session.start()
+  const { onDelta } = h.requests[0]
+  const deltas = () => h.events.filter(e => e.type === 'delta').map(e => [e.channel, e.delta])
+  onDelta('reasoning', 'a')
+  assert.deepEqual(deltas(), [['reasoning', 'a']])
+  onDelta('reasoning', 'b')
+  onDelta('reasoning', 'c')
+  t.mock.timers.tick(15)
+  assert.equal(deltas().length, 1)
+  t.mock.timers.tick(1)
+  assert.deepEqual(deltas().at(-1), ['reasoning', 'bc'])
+  onDelta('reasoning', 'd')
+  onDelta('text', 'first ')
+  assert.deepEqual(deltas().at(-1), ['reasoning', 'd'])
+  onDelta('text', 'answer')
+  finish.resolve({})
+  await pending
+  t.mock.timers.tick(16)
+  assert.deepEqual(deltas(), [['reasoning', 'a'], ['reasoning', 'bc'], ['reasoning', 'd'], ['text', 'first answer']])
+  assert.equal(h.events.at(-1).type, 'done')
+  assert.equal(h.writes[0].answer, 'first answer')
+})
+
+for (const end of ['stop', 'error', 'dispose', 'replace']) {
+  test('pending stream frame on ' + end, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const finish = deferred()
+    const h = harness(async (opts, call) => {
+      if (call === 2) { opts.onDelta('text', 'new'); return {} }
+      opts.onDelta('text', 'first')
+      opts.onDelta('text', 'tail')
+      return finish.promise
+    })
+    const pending = h.session.start()
+    if (end === 'replace') await h.session.regenerate()
+    if (end === 'dispose') h.session.dispose()
+    if (end === 'stop') {
+      h.session.stop()
+      assert.equal(h.events.at(-1).delta, 'tail')
+    }
+    if (end === 'error') finish.reject(new FakeAIError('NETWORK_ERROR'))
+    else finish.resolve({})
+    await pending
+    t.mock.timers.tick(32)
+    const old = h.events.filter(e => e.requestId === 'r1').map(e => e.delta ?? e.type)
+    const expected = ['start', 'first']
+    if (end === 'stop' || end === 'error') expected.push('tail', end === 'stop' ? 'aborted' : 'error')
+    assert.deepEqual(old, expected)
+    if (end === 'replace') assert.equal(h.writes[0].answer, 'new')
+  })
+}
+
+test('stop interrupts the real retry timer by the next event loop turn', async () => {
+  const h = harness(async () => { throw new FakeAIError('UPSTREAM_UNAVAILABLE', true) }, {
+    sleep: require('node:timers/promises').setTimeout
+  })
+  const pending = h.session.start()
+  await new Promise(setImmediate)
+  assert.equal(h.events.at(-1).type, 'start')
+  h.session.stop()
+  await new Promise(setImmediate)
+  assert.equal(h.events.at(-1).type, 'aborted')
+  await pending
+  assert.equal(h.requests.length, 1)
+})
+
+test('automatic retry aborts if provider is deleted or reconfigured before retry fires', async () => {
+  const h = harness(async (opts, call) => {
+    if (call === 1) {
+      // User deletes provider during first attempt
+      h.config.providers = []
+      throw new FakeAIError('UPSTREAM_UNAVAILABLE', true)
+    }
+    opts.onDelta('text', 'should-not-retry')
+    return {}
+  })
+  await h.session.start()
+  assert.equal(h.requests.length, 1)
+  assert.equal(h.events.at(-1).type, 'error')
 })

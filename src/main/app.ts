@@ -67,7 +67,6 @@ export class AskThisApp {
   private settingsWindow: SettingsWindow
   private session: QuerySession | null = null
   private quitting = false
-  private lastShortcutOk = true
   private escapeGuardActive = false
   private escMonitorTimer: NodeJS.Timeout | null = null
   private popupShownAt = 0
@@ -81,7 +80,8 @@ export class AskThisApp {
     this.history = new HistoryStore(dir)
     this.popup = new PopupWindow(
       () => this.store.get(),
-      () => this.closePopup()
+      () => this.closePopup(),
+      () => this.releasePopup()
     )
     this.settingsWindow = new SettingsWindow()
   }
@@ -139,10 +139,7 @@ export class AskThisApp {
     this.quitting = true
     this.unsubscribeHistory?.()
     this.unsubscribeHistory = null
-    this.quickLookGeneration++
-    this.stopEscMonitor()
-    this.session?.dispose()
-    this.session = null
+    this.releasePopup()
     destroyTray()
     unregisterAll()
   }
@@ -230,15 +227,16 @@ export class AskThisApp {
   }
 
   private waitForLoad(win: Electron.BrowserWindow): Promise<boolean> {
-    if (!win.webContents.isLoading()) return Promise.resolve(true)
+    const { webContents } = win
+    if (!webContents.isLoading()) return Promise.resolve(true)
     return new Promise((resolve) => {
       let settled = false
       let timer: ReturnType<typeof setTimeout>
       const finish = (loaded: boolean): void => {
         if (settled) return
         settled = true
-        win.webContents.removeListener('did-finish-load', success)
-        win.webContents.removeListener('did-fail-load', fail)
+        webContents.removeListener('did-finish-load', success)
+        webContents.removeListener('did-fail-load', fail)
         win.removeListener('closed', closed)
         clearTimeout(timer)
         resolve(loaded)
@@ -248,20 +246,24 @@ export class AskThisApp {
         if (isMainFrame) finish(false)
       }
       const closed = (): void => finish(false)
-      win.webContents.once('did-finish-load', success)
-      win.webContents.on('did-fail-load', fail)
+      webContents.once('did-finish-load', success)
+      webContents.on('did-fail-load', fail)
       win.once('closed', closed)
       // safety net: never hang forever on a broken load
       timer = setTimeout(() => finish(false), 5000)
     })
   }
 
-  private closePopup(): void {
+  private releasePopup(): void {
     this.quickLookGeneration++
+    this.stopEscMonitor()
     this.session?.dispose()
     this.session = null
+  }
+
+  private closePopup(): void {
+    this.releasePopup()
     this.popup.hide()
-    this.stopEscMonitor()
   }
 
   /** 从历史记录重新在速查卡片中打开对话以便继续追问 */
@@ -278,8 +280,9 @@ export class AskThisApp {
     }
 
     const cfg = this.store.get()
-    if (entry.promptId && cfg.prompts.some((p) => p.id === entry.promptId)) {
+    if (entry.promptId && entry.promptId !== cfg.activePromptId && cfg.prompts.some((p) => p.id === entry.promptId)) {
       this.store.patch({ activePromptId: entry.promptId })
+      this.refreshTray()
     }
     this.session?.dispose()
     const session = QuerySession.fromHistory(
@@ -430,9 +433,19 @@ export class AskThisApp {
         }
       }
       const before = this.store.get()
-      this.store.patch(safe)
+      if ('shortcut' in safe) {
+        if (typeof safe.shortcut !== 'string' || !safe.shortcut.trim() || !this.registerHotkey(safe.shortcut)) {
+          delete safe.shortcut
+          if (!Object.keys(safe).length) return this.store.getPublic()
+        }
+      }
+      try {
+        this.store.patch(safe)
+      } catch (err) {
+        if (safe.shortcut && safe.shortcut !== before.shortcut) this.registerHotkey(before.shortcut)
+        throw err
+      }
       const after = this.store.get()
-      if (before.shortcut !== after.shortcut) this.registerHotkey()
       if (before.launchAtLogin !== after.launchAtLogin) this.applyLaunchAtLogin(after.launchAtLogin)
       if (
         before.locale !== after.locale ||
@@ -620,19 +633,19 @@ export class AskThisApp {
       if (!this.guardSender(e, 'settings')) return { accelerator: '', ok: false }
       return {
         accelerator: this.store.get().shortcut,
-        ok: this.lastShortcutOk && getRegisteredShortcut() === this.store.get().shortcut
+        ok: getRegisteredShortcut() === this.store.get().shortcut
       }
     })
   }
 
-  private registerHotkey(): void {
-    const accel = this.store.get().shortcut
-    this.lastShortcutOk = registerShortcut(accel, () => {
+  private registerHotkey(accel = this.store.get().shortcut): boolean {
+    const ok = registerShortcut(accel, () => {
       void this.openQuickLook()
     })
-    if (!this.lastShortcutOk) {
+    if (!ok) {
       console.warn(`[app] failed to register shortcut "${accel}"`)
     }
+    return ok
   }
 
   private applyTheme(): void {

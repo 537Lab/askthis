@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { LOCAL_PROVIDER_URL } from '@shared/presets'
 import type { CaptureSource, ChatMessage, HistoryEntry, HistoryTurn, QueryEvent } from '@shared/types'
 import type { ConfigStore } from '../store'
 import type { HistoryStore } from './history'
 import { AIError, streamChat } from '../ai/client'
-import { sleep } from '../utils/fs'
 import type { CaptureResult } from './selection'
 
 const MAX_INPUT_CHARS = 10000
@@ -250,6 +250,17 @@ export class QuerySession {
     this.deps.emit({ type: 'start', requestId: reqId, model: model || '(default)' })
     const t0 = Date.now()
     let receivedDelta = false
+    let pending: Extract<QueryEvent, { type: 'delta' }> | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const flush = (): void => {
+      if (!pending) return
+      clearTimeout(timer)
+      const event = pending
+      pending = undefined
+      // Stop keeps the visible partial answer. Replacement and disposal discard it.
+      if (!this.disposed && this.currentReqId === reqId) this.deps.emit(event)
+    }
+    ctrl.signal.addEventListener('abort', flush, { once: true })
 
     try {
       let result: Awaited<ReturnType<typeof streamChat>> | null = null
@@ -268,9 +279,17 @@ export class QuerySession {
             onDelta: (channel, delta) => {
               if (this.disposed || this.currentReqId !== reqId || ctrl.signal.aborted) return
               if (!delta) return
-              receivedDelta = true
               if (channel === 'text') answer += delta
-              this.deps.emit({ type: 'delta', requestId: reqId, channel, delta })
+              if (!receivedDelta) {
+                receivedDelta = true
+                this.deps.emit({ type: 'delta', requestId: reqId, channel, delta })
+              } else if (pending?.channel === channel) {
+                pending.delta += delta
+              } else {
+                flush()
+                pending = { type: 'delta', requestId: reqId, channel, delta }
+                timer = setTimeout(flush, 16)
+              }
             }
           })
           break
@@ -284,14 +303,25 @@ export class QuerySession {
             !ctrl.signal.aborted &&
             !this.disposed
           ) {
-            await sleep(600)
+            await sleep(600, undefined, { signal: ctrl.signal })
             if (this.disposed || this.currentReqId !== reqId) return
             ctrl.signal.throwIfAborted()
+            const liveProvider = this.deps.store.get().providers.find((p) => p.id === provider.id)
+            const liveApiKey = this.deps.store.getApiKey(provider.id)
+            if (
+              !liveProvider ||
+              liveProvider.baseUrl !== provider.baseUrl ||
+              liveProvider.kind !== provider.kind ||
+              liveApiKey !== apiKey
+            ) {
+              throw err
+            }
             continue
           }
           throw err
         }
       }
+      flush()
       if (!result) return
 
       if (this.disposed || this.currentReqId !== reqId) return
@@ -349,6 +379,7 @@ export class QuerySession {
       }
       this.deps.emit(done)
     } catch (err) {
+      flush()
       if (this.disposed || this.currentReqId !== reqId) return
       // A failed regeneration restores the completed answer already in messages.
       const hasCompletedAnswer = this.messages.length > question.messageIndex

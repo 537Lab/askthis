@@ -28,6 +28,16 @@ export function InteractionSection(): React.JSX.Element {
     void window.api.app.shortcutStatus().then((s) => setConflict(!s.ok))
   }, [])
 
+  const saveShortcut = (shortcut: string): void => {
+    void patch({ shortcut }).then(
+      (saved) => {
+        if (saved.shortcut !== shortcut) setConflict(true)
+        else void window.api.app.shortcutStatus().then((s) => setConflict(!s.ok))
+      },
+      () => setConflict(false) // The settings store reports persistence errors separately.
+    )
+  }
+
   /* shortcut recording */
   useEffect(() => {
     if (!recording) return
@@ -48,9 +58,7 @@ export function InteractionSection(): React.JSX.Element {
       }
       setInvalidKey(false)
       setRecording(false)
-      void patch({ shortcut: accel }).then(() => {
-        void window.api.app.shortcutStatus().then((s) => setConflict(!s.ok))
-      })
+      saveShortcut(accel)
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
@@ -95,9 +103,7 @@ export function InteractionSection(): React.JSX.Element {
                 size="sm"
                 onClick={() => {
                   setInvalidKey(false)
-                  void patch({ shortcut: DEFAULT_SHORTCUT }).then(() => {
-                    void window.api.app.shortcutStatus().then((s) => setConflict(!s.ok))
-                  })
+                  saveShortcut(DEFAULT_SHORTCUT)
                 }}
               >
                 {t('shortcut.reset')}
