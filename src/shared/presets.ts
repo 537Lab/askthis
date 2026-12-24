@@ -48,6 +48,24 @@ export const UNSLOP_ZH_PROMPT: PromptPreset = {
 
 export const LOCAL_PROVIDER_URL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i
 
+export const BUILTIN_PROMPT_DESC_KEYS: Readonly<Record<string, string>> = {
+  'lookup-zh': 'prompt.desc.lookup-zh',
+  'lookup-en': 'prompt.desc.lookup-en',
+  'translate-zh': 'prompt.desc.translate-zh',
+  'explain-code': 'prompt.desc.explain-code',
+  summarize: 'prompt.desc.summarize',
+  polish: 'prompt.desc.polish',
+  'adhd-read': 'prompt.desc.adhd-read',
+  'exam-translate': 'prompt.desc.exam-translate',
+  'step-trace': 'prompt.desc.step-trace',
+  'unslop-zh': 'prompt.desc.unslop-zh'
+}
+
+export function getPromptDescKey(promptId: string | undefined): string | undefined {
+  if (!promptId || !Object.hasOwn(BUILTIN_PROMPT_DESC_KEYS, promptId)) return undefined
+  return BUILTIN_PROMPT_DESC_KEYS[promptId]
+}
+
 /**
  * Built-in provider presets, verified against official docs on 2026-10-09.
  * Model lists are curated starting points — users can fetch the live list

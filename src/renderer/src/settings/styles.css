@@ -397,6 +397,24 @@ body.is-mac .sidebar {
   font: 11px system-ui;
 }
 
+.prompt-list__meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.prompt-list__desc {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-3);
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .prompt-list__active-dot {
   flex: none;
   width: 7px;

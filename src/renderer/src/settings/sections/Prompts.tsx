@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { BUILTIN_PROMPTS } from '@shared/defaults'
+import { getPromptDescKey } from '@shared/presets'
 import type { PromptPreset } from '@shared/types'
 import { useT, Section, Button, ConfirmButton, Field } from '../../shared/ui'
 import { useSettingsStore } from '../store'
@@ -84,17 +85,25 @@ export function PromptsSection(): React.JSX.Element {
     <Section title={t('nav.prompts')}>
       <div className="prompt-layout" style={{ padding: 14 }}>
         <div className="prompt-list">
-          {config.prompts.map((p, index) => (
-            <button
-              key={p.id}
-              className={`prompt-list__item${p.id === editing.id ? ' prompt-list__item--active' : ''}`}
-              onClick={() => setEditingId(p.id)}
-            >
-              {p.id === config.activePromptId ? <span className="prompt-list__active-dot" /> : null}
-              <span className="prompt-list__name">{p.name}</span>
-              {index < 6 ? <kbd className="prompt-list__shortcut">{shortcut}{index + 1}</kbd> : null}
-            </button>
-          ))}
+          {config.prompts.map((p, index) => {
+            const descKey = getPromptDescKey(p.id)
+            const desc = descKey ? t(descKey) : undefined
+            return (
+              <button
+                key={p.id}
+                title={desc}
+                className={`prompt-list__item${p.id === editing.id ? ' prompt-list__item--active' : ''}`}
+                onClick={() => setEditingId(p.id)}
+              >
+                {p.id === config.activePromptId ? <span className="prompt-list__active-dot" /> : null}
+                <span className="prompt-list__meta">
+                  <span className="prompt-list__name">{p.name}</span>
+                  {desc ? <span className="prompt-list__desc">{desc}</span> : null}
+                </span>
+                {index < 6 ? <kbd className="prompt-list__shortcut">{shortcut}{index + 1}</kbd> : null}
+              </button>
+            )
+          })}
           <button className="prov-list__add" onClick={() => void addNew()}>
             + {t('prompts.add')}
           </button>

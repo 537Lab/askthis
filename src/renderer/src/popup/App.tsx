@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { localizeError, resolveLocale } from '@shared/i18n'
 import { DEFAULT_APPEND_SHORTCUT } from '@shared/defaults'
+import { getPromptDescKey } from '@shared/presets'
 import { MAX_STAGED_CHARS, composeStagedFollowUp, formatShortcutHint, resolveQuickFollowUpChips } from './staged'
 import { usePopupStore, type PopupStatus, type Turn } from './state'
 import { LocaleProvider, useT, Button, IconButton, Spinner } from '../shared/ui'
@@ -314,6 +315,7 @@ function PopupCard(): React.JSX.Element {
                   {activePrompt?.name ? <span>{activePrompt.name}</span> : null}
                   {modelText ? <span>{modelText}</span> : null}
                 </span>
+                <kbd className="head__model-kbd" aria-hidden="true">{switchKeyHint}</kbd>
                 <span className="head__model-caret" aria-hidden="true">▾</span>
               </button>
             ) : (
@@ -323,7 +325,7 @@ function PopupCard(): React.JSX.Element {
           </div>
           <div className="head__actions">
             <IconButton
-              title={`${pinned ? t('popup.unpin') : t('popup.pin')} (${pinKeyHint})`}
+              title={`${pinned ? t('popup.unpin') : (cfg && !cfg.hideOnBlur ? t('popup.pin.alwaysOn') : t('popup.pin'))} (${pinKeyHint})`}
               active={pinned}
               pressed={pinned}
               onClick={() => {
@@ -377,40 +379,38 @@ function PopupCard(): React.JSX.Element {
         </div>
 
         <div className={`composer${hasTurns ? ' composer--conversation' : ''}${draft.length || stagedSnippets.length ? ' composer--draft' : ''}`}>
-          {showQuickChips || hasTurns || pinned ? (
-            <div className="composer__tools">
-              {showQuickChips ? (
-                <div className="quick-chips" role="group" aria-label={t('popup.followup')}>
-                  {quickChips.map((chip) => (
-                    <button
-                      key={chip.id}
-                      type="button"
-                      className="quick-chip"
-                      disabled={busy}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => sendQuickChip(t(chip.promptKey))}
-                    >
-                      {t(chip.labelKey)}
-                    </button>
-                  ))}
-                </div>
-              ) : <span />}
-              <button
-                type="button"
-                className="composer__grab"
-                title={t('popup.grabSelection.title', { keys: appendKeyHint })}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  setPinned(true)
-                  window.api.popup.setPinned?.(true)
-                  window.api.popup.appendSelection?.()
-                }}
-              >
-                <span>{t('popup.grabSelection')}</span>
-                {appendKeyHint ? <kbd className="composer__grab-key">{appendKeyHint}</kbd> : null}
-              </button>
-            </div>
-          ) : null}
+          <div className="composer__tools">
+            {showQuickChips ? (
+              <div className="quick-chips" role="group" aria-label={t('popup.followup')}>
+                {quickChips.map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    className="quick-chip"
+                    disabled={busy}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => sendQuickChip(t(chip.promptKey))}
+                  >
+                    {t(chip.labelKey)}
+                  </button>
+                ))}
+              </div>
+            ) : <span />}
+            <button
+              type="button"
+              className="composer__grab"
+              title={t('popup.grabSelection.title', { keys: appendKeyHint })}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                setPinned(true)
+                window.api.popup.setPinned?.(true)
+                window.api.popup.appendSelection?.()
+              }}
+            >
+              <span>{t('popup.grabSelection')}</span>
+              {appendKeyHint ? <kbd className="composer__grab-key">{appendKeyHint}</kbd> : null}
+            </button>
+          </div>
           {stagedSnippets.length > 0 || stagedErrorText ? (
             <div className="staged-bar">
               {stagedSnippets.length > 0 ? (
@@ -553,17 +553,23 @@ function QuickSwitcher({
           {canRequery ? <span>{t('popup.switcher.instant')}</span> : null}
         </div>
         <div className="switcher__chips" role="group" aria-label={t('popup.switcher.prompt')}>
-          {(cfg.prompts ?? []).map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              aria-pressed={p.id === cfg.activePromptId}
-              className={`switcher__chip${p.id === cfg.activePromptId ? ' switcher__chip--active' : ''}`}
-              onClick={() => apply({ promptId: p.id, requery: canRequery }, true)}
-            >
-              {p.name}
-            </button>
-          ))}
+          {(cfg.prompts ?? []).map((p) => {
+            const descKey = getPromptDescKey(p.id)
+            const desc = descKey ? t(descKey) : undefined
+            return (
+              <button
+                key={p.id}
+                type="button"
+                title={desc}
+                aria-pressed={p.id === cfg.activePromptId}
+                className={`switcher__chip${p.id === cfg.activePromptId ? ' switcher__chip--active' : ''}`}
+                onClick={() => apply({ promptId: p.id, requery: canRequery }, true)}
+              >
+                <span className="switcher__chip-name">{p.name}</span>
+                {desc ? <span className="switcher__chip-desc">{desc}</span> : null}
+              </button>
+            )
+          })}
         </div>
 
         <div className="switcher__caption">
@@ -645,6 +651,7 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
   onRegenerate: () => void
 }): React.JSX.Element {
   const t = useT()
+  const copyKeyHint = formatShortcutHint('CommandOrControl+Shift+C')
   const { q, a, reasoning, error, stopped, incomplete, elapsedMs, usage } = turn
   const isLast = status !== undefined
   const active = status === 'waiting' || status === 'streaming'
@@ -740,7 +747,7 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
       {stopped ? <div className="turn__note">{t('err.ABORTED')}</div> : null}
       {!active && (a || status === 'done') ? <div className="turn__actions">
         {a ? (
-          <button className="turn__action" aria-label={t('popup.copy')} onClick={() => copy(a, 'answer')}>
+          <button className="turn__action" aria-label={t('popup.copy')} title={`${t('popup.copy')} (${copyKeyHint})`} onClick={() => copy(a, 'answer')}>
             {copied === 'answer' ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
             <span>{copied === 'answer' ? t('popup.copied') : t('popup.copy')}</span>
           </button>

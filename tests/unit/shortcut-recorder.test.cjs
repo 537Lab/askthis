@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { loadSource } = require('./load-source.cjs')
 
-const { buildAccelerator } = loadSource('src/renderer/src/settings/sections/Interaction.tsx', {
+const { buildAccelerator, isMacOptionShiftLetter } = loadSource('src/renderer/src/settings/sections/Interaction.tsx', {
   '../../shared/ui': {}, '../store': {}
 })
 
@@ -40,4 +40,15 @@ test('bare keys, standalone modifiers and IME composition are ignored', () => {
   for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
     assert.equal(buildAccelerator({ altKey: true, key: '∂', code: 'KeyD', ...ime }, true), null)
   }
+})
+
+test('isMacOptionShiftLetter flags only Alt/Option+Shift+single-letter on macOS', () => {
+  assert.equal(isMacOptionShiftLetter('Alt+Shift+D', true), true)
+  assert.equal(isMacOptionShiftLetter('Option+Shift+A', true), true)
+  assert.equal(isMacOptionShiftLetter('Alt+Shift+D', false), false)
+  assert.equal(isMacOptionShiftLetter('Control+Shift+A', true), false)
+  assert.equal(isMacOptionShiftLetter('Control+Alt+Q', true), false)
+  assert.equal(isMacOptionShiftLetter('Control+Alt+Shift+D', true), false)
+  assert.equal(isMacOptionShiftLetter('Alt+Shift+1', true), false)
+  assert.equal(isMacOptionShiftLetter('', true), false)
 })

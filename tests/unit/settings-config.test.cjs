@@ -766,3 +766,57 @@ test('shortcut recorder shows a rejected change and accepts the same keys after 
   assert.equal(named(render(), 'Kbd').props.accelerator, 'Alt+X')
   assert.deepEqual(attempts, ['Alt+X', 'Alt+X'])
 })
+
+test('General export/import round-trips appendShortcut and renders capture row descriptions', async () => {
+  const h = componentHarness('src/renderer/src/settings/sections/General.tsx')
+  await h.store.getState().patch({ appendShortcut: 'Control+Shift+S' })
+  h.calls.length = 0
+  const tree = h.render(h.module.GeneralSection)
+  assert.equal(named(tree, 'Row', el => el.props.label === 'general.selectionMode').props.desc, 'general.selectionMode.desc')
+  assert.equal(named(tree, 'Row', el => el.props.label === 'general.clipboardFallback').props.desc, 'general.clipboardFallback.desc')
+  assert.equal(named(tree, 'Row', el => el.props.label === 'general.hideOnBlur').props.desc, 'general.hideOnBlur.desc')
+  named(tree, 'Button', (el) => el.props.children?.[1]?.props.children === 'common.export').props.onClick()
+  const exported = JSON.parse(h.blobs[0])
+  assert.equal(exported.appendShortcut, 'Control+Shift+S')
+  const input = find(tree, (el) => el.type === 'input' && el.props.type === 'file')
+  input.props.onChange({ target: { files: [{ text: async () => JSON.stringify(exported) }], value: 'cfg.json' } })
+  await flush()
+  assert.equal(h.calls[0].appendShortcut, 'Control+Shift+S')
+})
+
+test('reasoning depth i18n avoids raw API parameter jargon in both locales', () => {
+  const { t } = loadSource('src/shared/i18n.ts')
+  for (const locale of ['zh-CN', 'en-US']) {
+    for (const key of [
+      'providers.reasoningStyle',
+      'providers.reasoningStyle.desc',
+      'providers.reasoningStyle.effort',
+      'providers.reasoningStyle.deepseek',
+      'providers.reasoningStyle.anthropic',
+      'providers.reasoningStyle.openrouter',
+      'providers.reasoningStyle.none',
+      'models.reasoningLevel',
+      'models.reasoningLevel.desc',
+      'providers.models.reasoningHint'
+    ]) {
+      const value = t(locale, key)
+      assert.equal(/reasoning_effort|adaptive thinking|output_config/i.test(value), false, `${locale}:${key} leaked jargon: ${value}`)
+    }
+  }
+})
+
+test('macOS Option+Shift+letter shows gentle warning and one-click recommended switch without overwriting saved shortcut', async () => {
+  const h = componentHarness('src/renderer/src/settings/sections/Interaction.tsx')
+  h.window.api.app = { shortcutStatus: async () => ({ ok: true, appendOk: true }) }
+  const macTree = h.render(h.module.InteractionSection)
+  const warnRow = named(macTree, 'Row', el => el.props.label === 'shortcut.macOptionShiftTitle')
+  assert.ok(warnRow)
+  assert.equal(warnRow.props.desc, 'shortcut.macOptionShiftWarn')
+  assert.equal(h.calls.length, 0, 'warning must never auto-overwrite saved shortcut')
+  named(warnRow, 'Button').props.onClick()
+  await flush()
+  assert.equal(h.calls[0].shortcut, 'Control+Shift+D')
+
+  h.navigator.platform = 'Win32'
+  assert.equal(named(h.render(h.module.InteractionSection), 'Row', el => el.props.label === 'shortcut.macOptionShiftTitle'), null)
+})

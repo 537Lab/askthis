@@ -12,6 +12,7 @@ const {
   usePopupStore
 } = loadSource('src/renderer/src/popup/state.ts')
 const { formatConversationAsMarkdown } = loadSource('src/renderer/src/shared/history-export.ts')
+const { BUILTIN_PROMPTS } = loadSource('src/shared/defaults.ts')
 const { t } = loadSource('src/shared/i18n.ts')
 
 function resetStore() {
@@ -383,4 +384,66 @@ test('5) formatConversationAsMarkdown faithfully preserves all staged snippets a
   assert.ok(md.includes('[片段 2]\n```js\nconst f = x => Math.abs(x)\n```'))
   assert.ok(md.includes('请结合这两个片段举个反例'))
   assert.ok(md.includes('f(x) = |x| 在 x = 0 处连续但不可导。'))
+})
+
+test('6) every real BUILTIN_PROMPTS preset resolves context-appropriate follow-up chips for lookup word and long sentence', () => {
+  const longSentence = 'Distributed consensus protocols require a strict quorum to avoid split-brain writes during network partitions.'
+  const expected = {
+    'lookup-zh': {
+      word: ['造 2 个例句', '近义词辨析', '易错用法'],
+      long: ['拆解长难句', '核心术语', '一句话总结']
+    },
+    'lookup-en': {
+      word: ['造 2 个例句', '近义词辨析', '易错用法'],
+      long: ['拆解长难句', '核心术语', '一句话总结']
+    },
+    'translate-zh': {
+      word: ['拆解长难句', '核心术语', '一句话总结'],
+      long: ['拆解长难句', '核心术语', '一句话总结']
+    },
+    'exam-translate': {
+      word: ['拆解长难句', '核心术语', '一句话总结'],
+      long: ['拆解长难句', '核心术语', '一句话总结']
+    },
+    'explain-code': {
+      word: ['逐行走一遍', '有哪些边界坑', '给个最小示例'],
+      long: ['逐行走一遍', '有哪些边界坑', '给个最小示例']
+    },
+    summarize: {
+      word: ['举个具体例子', '画成对比表', '压缩成 3 条要点'],
+      long: ['举个具体例子', '画成对比表', '压缩成 3 条要点']
+    },
+    polish: {
+      word: ['再自然口语一点', '压短 30%', '说明改了哪'],
+      long: ['再自然口语一点', '压短 30%', '说明改了哪']
+    },
+    'unslop-zh': {
+      word: ['再自然口语一点', '压短 30%', '说明改了哪'],
+      long: ['再自然口语一点', '压短 30%', '说明改了哪']
+    },
+    'adhd-read': {
+      word: ['核心结论', '行动清单', '画成对比表'],
+      long: ['核心结论', '行动清单', '画成对比表']
+    },
+    'step-trace': {
+      word: ['代入数字算一遍', '举个反例', '画成对比表'],
+      long: ['代入数字算一遍', '举个反例', '画成对比表']
+    }
+  }
+
+  const realIds = Array.from(BUILTIN_PROMPTS, (p) => p.id)
+  assert.deepEqual(realIds.slice().sort(), Object.keys(expected).sort(), 'coverage must match every BUILTIN_PROMPTS id')
+
+  for (const preset of BUILTIN_PROMPTS) {
+    const wordChips = resolveQuickFollowUpChips(preset.id, 'council')
+    const longChips = resolveQuickFollowUpChips(preset.id, longSentence)
+    assert.deepEqual(Array.from(wordChips, (c) => t('zh-CN', c.labelKey)), expected[preset.id].word, `${preset.id} (word)`)
+    assert.deepEqual(Array.from(longChips, (c) => t('zh-CN', c.labelKey)), expected[preset.id].long, `${preset.id} (long)`)
+    for (const chip of [...wordChips, ...longChips]) {
+      for (const locale of ['zh-CN', 'en-US']) {
+        assert.notEqual(t(locale, chip.labelKey), chip.labelKey, `${locale} missing ${chip.labelKey}`)
+        assert.notEqual(t(locale, chip.promptKey), chip.promptKey, `${locale} missing ${chip.promptKey}`)
+      }
+    }
+  }
 })

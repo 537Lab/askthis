@@ -8,6 +8,7 @@ const IMPORTABLE_KEYS = [
   'theme',
   'launchAtLogin',
   'shortcut',
+  'appendShortcut',
   'selectionMode',
   'clipboardFallback',
   'hideOnBlur',
@@ -137,7 +138,7 @@ export function GeneralSection(): React.JSX.Element {
       </Section>
 
       <Section title={t('general.section.capture')}>
-        <Row label={t('general.selectionMode')} htmlFor="selection-mode">
+        <Row label={t('general.selectionMode')} desc={t('general.selectionMode.desc')} htmlFor="selection-mode">
           <select
             id="selection-mode"
             className="at-select"
@@ -151,7 +152,7 @@ export function GeneralSection(): React.JSX.Element {
           </select>
         </Row>
         {config.selectionMode === 'auto' ? (
-          <Row label={t('general.clipboardFallback')}>
+          <Row label={t('general.clipboardFallback')} desc={t('general.clipboardFallback.desc')}>
             <Switch
               label={t('general.clipboardFallback')}
               checked={config.clipboardFallback}
@@ -159,7 +160,7 @@ export function GeneralSection(): React.JSX.Element {
             />
           </Row>
         ) : null}
-        <Row label={t('general.hideOnBlur')}>
+        <Row label={t('general.hideOnBlur')} desc={t('general.hideOnBlur.desc')}>
           <Switch label={t('general.hideOnBlur')} checked={config.hideOnBlur} onChange={() => void patch((latest) => ({ hideOnBlur: !latest.hideOnBlur }))} />
         </Row>
         <Row label={t('general.windowWidth')} htmlFor="window-width">

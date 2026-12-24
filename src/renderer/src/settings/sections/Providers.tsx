@@ -82,7 +82,7 @@ export function ProvidersSection(): React.JSX.Element {
         </div>
         <details className="form-advanced model-options">
           <summary className="form-advanced__summary">{t('models.options')}</summary>
-          <Row label={t('models.reasoningLevel')} htmlFor="reasoning-level">
+          <Row label={t('models.reasoningLevel')} desc={t('models.reasoningLevel.desc')} htmlFor="reasoning-level">
             <select
               id="reasoning-level"
               className="at-select"
@@ -97,7 +97,7 @@ export function ProvidersSection(): React.JSX.Element {
               ))}
             </select>
           </Row>
-          <Row label={t('models.showReasoning')}>
+          <Row label={t('models.showReasoning')} desc={t('models.showReasoning.desc')}>
             <Switch label={t('models.showReasoning')} checked={config.showReasoning} onChange={() => void patch((latest) => ({ showReasoning: !latest.showReasoning }))} />
           </Row>
           <Row label={t('models.maxTokens')} htmlFor="max-tokens">
@@ -469,6 +469,7 @@ function ProviderForm({ provider, formModel }: {
               <option value="openrouter">{t('providers.reasoningStyle.openrouter')}</option>
               <option value="none">{t('providers.reasoningStyle.none')}</option>
             </select>
+            <div className="form-hint">{t('providers.reasoningStyle.desc')}</div>
           </div>
 
           <div>

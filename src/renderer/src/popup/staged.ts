@@ -28,7 +28,9 @@ const CHIPS = {
   shorten30: { id: 'shorten-30', labelKey: 'popup.chip.shorten30', promptKey: 'popup.chip.shorten30.prompt' },
   explainEdits: { id: 'explain-edits', labelKey: 'popup.chip.explainEdits', promptKey: 'popup.chip.explainEdits.prompt' },
   concreteExample: { id: 'concrete-example', labelKey: 'popup.chip.concreteExample', promptKey: 'popup.chip.concreteExample.prompt' },
-  threeTakeaways: { id: 'three-takeaways', labelKey: 'popup.chip.threeTakeaways', promptKey: 'popup.chip.threeTakeaways.prompt' }
+  threeTakeaways: { id: 'three-takeaways', labelKey: 'popup.chip.threeTakeaways', promptKey: 'popup.chip.threeTakeaways.prompt' },
+  coreConclusion: { id: 'core-conclusion', labelKey: 'popup.chip.coreConclusion', promptKey: 'popup.chip.coreConclusion.prompt' },
+  actionList: { id: 'action-list', labelKey: 'popup.chip.actionList', promptKey: 'popup.chip.actionList.prompt' }
 } as const satisfies Record<string, QuickFollowUpChip>
 
 export const QUICK_FOLLOWUP_CHIPS: readonly QuickFollowUpChip[] = [
@@ -36,6 +38,24 @@ export const QUICK_FOLLOWUP_CHIPS: readonly QuickFollowUpChip[] = [
   CHIPS.compareTable,
   CHIPS.threeTakeaways
 ]
+
+type PresetChipCategory = 'lookup' | 'translate' | 'explain-code' | 'summarize' | 'polish' | 'adhd-read' | 'step-trace'
+
+const BUILTIN_PROMPT_CATEGORIES: Readonly<Record<string, PresetChipCategory>> = {
+  'lookup-zh': 'lookup',
+  'lookup-en': 'lookup',
+  'translate-zh': 'translate',
+  'exam-translate': 'translate',
+  'explain-code': 'explain-code',
+  summarize: 'summarize',
+  polish: 'polish',
+  'unslop-zh': 'polish',
+  'adhd-read': 'adhd-read',
+  'step-trace': 'step-trace',
+  // 兼容旧测试或外部调用传入的短别名
+  lookup: 'lookup',
+  translate: 'translate'
+}
 
 const MATH_SIGNAL = /\\(?:frac|sum|int|sqrt|prod|lim|partial|nabla)\b|\$\$|[∑∫∂∇≤≥≠±√∈∀∃]|矩阵|张量|维度|公式/
 const CODE_SIGNAL = /```|\b(?:function|const|let|var|class|def|import|return|async|await|struct|enum)\b|=>|::|\{[^{}\n]*;[^{}\n]*\}/
@@ -57,19 +77,27 @@ export function resolveQuickFollowUpChips(
   question: string
 ): readonly QuickFollowUpChip[] {
   const q = (question || '').trim()
-  if (promptId === 'step-trace' || MATH_SIGNAL.test(q)) {
+  const category = promptId && Object.hasOwn(BUILTIN_PROMPT_CATEGORIES, promptId)
+    ? BUILTIN_PROMPT_CATEGORIES[promptId]
+    : undefined
+  if (category === 'step-trace' || MATH_SIGNAL.test(q)) {
     return [CHIPS.traceNumbers, CHIPS.counterexample, CHIPS.compareTable]
   }
-  if (promptId === 'explain-code' || CODE_SIGNAL.test(q)) {
+  if (category === 'explain-code' || CODE_SIGNAL.test(q)) {
     return [CHIPS.walkCode, CHIPS.edgeCases, CHIPS.minExample]
   }
-  if (promptId === 'polish' || promptId === 'unslop-zh') {
+  if (category === 'polish') {
     return [CHIPS.moreNatural, CHIPS.shorten30, CHIPS.explainEdits]
   }
-  if (isShortTermLookup(q) && (!promptId || promptId === 'lookup' || promptId === 'translate' || promptId === 'exam-translate')) {
-    return [CHIPS.examples2, CHIPS.synonyms, CHIPS.commonPitfalls]
+  if (category === 'adhd-read') {
+    return [CHIPS.coreConclusion, CHIPS.actionList, CHIPS.compareTable]
   }
-  if (promptId === 'translate' || promptId === 'exam-translate') {
+  if (category === 'lookup' || (!promptId && isShortTermLookup(q))) {
+    return isShortTermLookup(q)
+      ? [CHIPS.examples2, CHIPS.synonyms, CHIPS.commonPitfalls]
+      : [CHIPS.breakSyntax, CHIPS.keyTerms, CHIPS.oneLine]
+  }
+  if (category === 'translate') {
     return [CHIPS.breakSyntax, CHIPS.keyTerms, CHIPS.oneLine]
   }
   return QUICK_FOLLOWUP_CHIPS

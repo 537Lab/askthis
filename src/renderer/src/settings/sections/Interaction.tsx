@@ -1,8 +1,26 @@
 import { useEffect, useState } from 'react'
 import type { AccessibilityStatus } from '@shared/types'
 import { DEFAULT_APPEND_SHORTCUT, DEFAULT_SHORTCUT } from '@shared/defaults'
+import { formatShortcutHint } from '../../popup/staged'
 import { useT, Section, Row, Button, Kbd } from '../../shared/ui'
 import { useSettingsStore } from '../store'
+
+const RECOMMENDED_PRIMARY_MAC = 'Control+Shift+D'
+const RECOMMENDED_PRIMARY_MAC_ALT = 'Control+Alt+Q'
+const RECOMMENDED_APPEND_MAC = 'Control+Shift+A'
+const RECOMMENDED_APPEND_MAC_ALT = 'Control+Alt+A'
+
+export function isMacOptionShiftLetter(
+  accelerator: string | undefined,
+  isMac = typeof navigator !== 'undefined' && (navigator.platform ?? '').toLowerCase().includes('mac')
+): boolean {
+  if (!isMac || !accelerator) return false
+  const parts = accelerator.split('+').map((p) => p.trim()).filter(Boolean)
+  if (parts.length !== 3) return false
+  if (!/^[A-Za-z]$/.test(parts[2])) return false
+  const mods = new Set(parts.slice(0, 2))
+  return mods.size === 2 && (mods.has('Alt') || mods.has('Option')) && mods.has('Shift')
+}
 
 export function InteractionSection(): React.JSX.Element {
   const t = useT()
@@ -14,6 +32,11 @@ export function InteractionSection(): React.JSX.Element {
   const [appendConflict, setAppendConflict] = useState(false)
   const [accStatus, setAccStatus] = useState<AccessibilityStatus | null>(null)
   const currentAppend = config.appendShortcut || DEFAULT_APPEND_SHORTCUT
+  const isMac = typeof navigator !== 'undefined' && (navigator.platform ?? '').toLowerCase().includes('mac')
+  const showPrimaryMacWarn = isMacOptionShiftLetter(config.shortcut, isMac)
+  const showAppendMacWarn = isMacOptionShiftLetter(currentAppend, isMac)
+  const primaryRecommended = currentAppend === RECOMMENDED_PRIMARY_MAC ? RECOMMENDED_PRIMARY_MAC_ALT : RECOMMENDED_PRIMARY_MAC
+  const appendRecommended = config.shortcut === RECOMMENDED_APPEND_MAC ? RECOMMENDED_APPEND_MAC_ALT : RECOMMENDED_APPEND_MAC
 
   /* accessibility status (refresh whenever the window regains focus) */
   useEffect(() => {
@@ -142,6 +165,19 @@ export function InteractionSection(): React.JSX.Element {
             <span className="at-badge at-badge--danger">!</span>
           </Row>
         ) : null}
+        {showPrimaryMacWarn ? (
+          <Row label={t('shortcut.macOptionShiftTitle')} desc={t('shortcut.macOptionShiftWarn')}>
+            <Button
+              size="sm"
+              onClick={() => {
+                setInvalidKey(false)
+                saveShortcut(primaryRecommended)
+              }}
+            >
+              {t('shortcut.useRecommended', { keys: formatShortcutHint(primaryRecommended, true) })}
+            </Button>
+          </Row>
+        ) : null}
       </Section>
 
       <Section title={t('shortcut.append.section')}>
@@ -193,6 +229,19 @@ export function InteractionSection(): React.JSX.Element {
         {appendConflict ? (
           <Row label={t('shortcut.append.conflict')}>
             <span className="at-badge at-badge--danger">!</span>
+          </Row>
+        ) : null}
+        {showAppendMacWarn ? (
+          <Row label={t('shortcut.macOptionShiftTitle')} desc={t('shortcut.macOptionShiftWarn')}>
+            <Button
+              size="sm"
+              onClick={() => {
+                setInvalidKey(false)
+                saveAppendShortcut(appendRecommended)
+              }}
+            >
+              {t('shortcut.useRecommended', { keys: formatShortcutHint(appendRecommended, true) })}
+            </Button>
           </Row>
         ) : null}
       </Section>

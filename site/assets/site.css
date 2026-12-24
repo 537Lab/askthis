@@ -67,7 +67,7 @@ h1 em { font-weight: inherit; font-style: normal; color: var(--olive-ink); }
 .reading-line small { display: block; color: var(--muted); font-family: var(--sans); font-size: 11px; letter-spacing: 0; }
 .reading-line mark { color: var(--ink); background: #c6d4a9; padding: 3px 7px 5px; box-decoration-break: clone; }
 .hero-product { position: relative; z-index: 1; margin: 10px -11px 8px; }
-.hero-product img { width: 100%; filter: drop-shadow(0 13px 16px #292d2e12); }
+.hero-product img { width: 100%; border-radius: 6px; filter: drop-shadow(0 13px 16px #292d2e12); }
 .shortcut-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 13px 10px 0; }
 .shortcut-label { font-size: 11px; color: var(--muted); }
 .shortcut-keys { display: flex; align-items: center; gap: 6px; }
@@ -95,7 +95,7 @@ h2 { font-family: var(--serif); font-weight: 540; font-size: clamp(32px, 3.2vw, 
 .story-panel figure { display: grid; justify-items: center; gap: 18px; }
 .input-flow { display: grid; width: 100%; max-width: 480px; gap: 15px; }
 .input-flow > div > span { display: block; margin: 0 10px 5px; color: var(--muted); font-family: var(--mono); font-size: 10px; }
-.story-panel img { width: 100%; max-width: 480px; filter: drop-shadow(0 8px 12px #292d2e0d); }
+.story-panel img { width: 100%; max-width: 480px; border-radius: 6px; filter: drop-shadow(0 8px 12px #292d2e0d); }
 .story-panel figcaption { width: 100%; color: var(--muted); font-size: 11px; line-height: 1.8; }
 .story-panel figcaption strong { color: var(--ink); font-weight: 550; }
 .interaction-strip { margin-top: 27px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px 22px; font-size: 11px; color: var(--muted); }

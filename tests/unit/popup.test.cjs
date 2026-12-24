@@ -793,3 +793,52 @@ test('cold popup receives activation and the first stream before React renders',
   query({ type: 'done', requestId: 'r1', elapsedMs: 123 })
   assert.equal(getState().completed.a, 'answer')
 })
+
+test('pin/settings i18n keys avoid hardcoded shortcuts and popup surfaces key hints honestly', () => {
+  const { t } = loadSource('src/shared/i18n.ts')
+  for (const locale of ['zh-CN', 'en-US']) {
+    for (const key of ['popup.pin', 'popup.pin.alwaysOn', 'popup.unpin', 'popup.settings']) {
+      assert.equal(/[⌘⌥⇧⌃]/.test(t(locale, key)), false, `${locale}:${key} must not hardcode modifier glyphs`)
+    }
+  }
+
+  // Blank card exposes + Grab directly without requiring a turn or prior pin.
+  const blank = popupHarness({ draft: '', config: { hideOnBlur: false, prompts: [], providers: [], activeModelId: 'm' } })
+  assert.ok(blank.find((el) => el.props?.className === 'composer__grab'))
+  const alwaysOnPin = blank.find((el) => el.props?.title?.startsWith('popup.pin.alwaysOn'))
+  assert.ok(alwaysOnPin, 'hideOnBlur=false must explain the card stays open')
+  assert.equal(alwaysOnPin.props.active, false)
+
+  // Idle answered card hides .composer__hints (preserving on-demand help) while keeping Cmd/Ctrl+K badge visible.
+  const { BUILTIN_PROMPTS } = loadSource('src/shared/defaults.ts')
+  const idle = popupHarness({
+    turns: [{ q: 'q', a: 'a' }],
+    status: 'done',
+    draft: '',
+    config: { hideOnBlur: true, prompts: BUILTIN_PROMPTS, activePromptId: 'lookup-zh', providers: [], activeModelId: 'm' }
+  })
+  assert.equal(idle.find((el) => el.props?.className === 'composer__hints').props.hidden, true)
+  assert.ok(idle.find((el) => el.props?.title?.startsWith('popup.pin (')))
+  assert.ok(idle.find((el) => el.props?.className === 'head__model-kbd'))
+
+  const turn = idle.find((el) => el.type?.name === 'TurnView')
+  const copyBtn = idle.inTree(turn.type(turn.props), (el) => el.props?.['aria-label'] === 'popup.copy')
+  assert.ok(copyBtn.props.title.includes('Ctrl+Shift+C'))
+
+  // QuickSwitcher renders every built-in preset in exact order with its 1-line description.
+  idle.find((el) => el.props?.['aria-expanded'] === false).props.onClick()
+  idle.render()
+  const switcher = idle.mount(idle.find((el) => el.type?.name === 'QuickSwitcher'))()
+  const chipButtons = []
+  const walk = (el) => {
+    if (!el || typeof el !== 'object') return
+    if (el.type === 'button' && el.props?.className?.startsWith('switcher__chip')) chipButtons.push(el)
+    for (const c of [el.props?.children].flat(Infinity)) walk(c)
+  }
+  walk(switcher)
+  assert.equal(chipButtons.length, BUILTIN_PROMPTS.length)
+  assert.deepEqual(Array.from(chipButtons, (b) => b.key), Array.from(BUILTIN_PROMPTS, (p) => p.id))
+  for (const b of chipButtons) {
+    assert.equal(b.props.title, `prompt.desc.${b.key}`)
+  }
+})

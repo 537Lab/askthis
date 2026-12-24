@@ -2,6 +2,56 @@
   "brand": "Approved B2 Dialogue a; original assets copied without redrawing",
   "screenshots": [
     {
+      "asset": "assets/v051-lookup-chips.png",
+      "source": "docs/images/v0.5.1/lookup-chips.png",
+      "source_sha256": "0b8b1015679e4f7f8889a366d63b7512bbba07e5c861f005d258db03633beebe",
+      "size": [
+        1040,
+        786
+      ],
+      "version": "0.5.1",
+      "provenance": "v0.5.1 compiled renderer + isolated demo payload; no UI redrawing",
+      "processing": "lossless PNG copy only; no cropping, recoloring or UI changes"
+    },
+    {
+      "asset": "assets/v051-staged-math.png",
+      "source": "docs/images/v0.5.1/staged-math.png",
+      "source_sha256": "d06d00321c0e94adbd0533ea869ffd9c366a8cbd225cd6f58359dd173df1051d",
+      "size": [
+        1040,
+        1132
+      ],
+      "version": "0.5.1",
+      "provenance": "v0.5.1 compiled renderer + isolated demo payload; no UI redrawing",
+      "processing": "lossless PNG copy only; no cropping, recoloring or UI changes"
+    },
+    {
+      "asset": "assets/v051-quick-switcher.png",
+      "source": "docs/images/v0.5.1/quick-switcher.png",
+      "source_sha256": "acfb15c418581e4d2d635e67c00d12f1429f3543a120a7c396fb3fdd4ab16aeb",
+      "size": [
+        1040,
+        1132
+      ],
+      "version": "0.5.1",
+      "provenance": "v0.5.1 compiled renderer + isolated demo payload; no UI redrawing",
+      "processing": "lossless PNG copy only; no cropping, recoloring or UI changes"
+    },
+    {
+      "asset": "assets/v051-dark-code.png",
+      "source": "docs/images/v0.5.1/dark-code.png",
+      "source_sha256": "b7ac4bac50722d2c3367cf3d9dd45afebfacf8a81a7f9d210da2fa932de5a6eb",
+      "size": [
+        1040,
+        792
+      ],
+      "version": "0.5.1",
+      "provenance": "v0.5.1 compiled renderer + isolated demo payload; no UI redrawing",
+      "processing": "lossless PNG copy only; no cropping, recoloring or UI changes"
+    }
+  ],
+  "historical_screenshots": [
+    {
       "asset": "assets/product-short.webp",
       "source": "docs/images/v0.1.5/lookup-light.png",
       "source_sha256": "efe4a4ed3e1763a09f4455c677219f2b970b7517b42c647c8d3150b5fc38859c",
@@ -9,6 +59,7 @@
         960,
         526
       ],
+      "version": "0.1.5",
       "processing": "lossless WebP encoding only; no cropping or UI changes"
     },
     {
@@ -19,6 +70,7 @@
         960,
         844
       ],
+      "version": "0.1.5",
       "processing": "lossless WebP encoding only; no cropping or UI changes"
     },
     {
@@ -29,6 +81,7 @@
         960,
         304
       ],
+      "version": "0.1.5",
       "processing": "lossless WebP encoding only; no cropping or UI changes"
     },
     {
@@ -39,6 +92,7 @@
         960,
         304
       ],
+      "version": "0.1.5",
       "processing": "lossless WebP encoding only; no cropping or UI changes"
     },
     {
@@ -49,6 +103,7 @@
         960,
         592
       ],
+      "version": "0.1.5",
       "processing": "lossless WebP encoding only; no cropping or UI changes"
     },
     {
@@ -59,6 +114,7 @@
         960,
         526
       ],
+      "version": "0.1.5",
       "processing": "lossless WebP encoding only; no cropping or UI changes"
     },
     {
@@ -69,8 +125,9 @@
         960,
         526
       ],
+      "version": "0.1.5",
       "processing": "lossless WebP encoding only; no cropping or UI changes"
     }
   ],
-  "disclosure": "Actual packaged Electron renderer, isolated configuration, local SSE demonstration; not an online model benchmark. UI is not altered."
+  "disclosure": "Active site images (assets/v051-*.png) are v0.5.1 compiled renderer screenshots captured with isolated demo payloads and no UI redrawing; header model names are demo labels, not online model benchmarks. Historical v0.1.5 assets (assets/product-*.webp) are retained unmodified for provenance."
 }
