@@ -4,50 +4,50 @@
     {
       "asset": "assets/v051-lookup-chips.png",
       "source": "docs/images/v0.5.1/lookup-chips.png",
-      "source_sha256": "0b8b1015679e4f7f8889a366d63b7512bbba07e5c861f005d258db03633beebe",
+      "source_sha256": "c5cf65f2793626f441e610ba5fab83c460ff3d968a5a9008894c17445b8ee8b6",
       "size": [
         1040,
         786
       ],
       "version": "0.5.1",
       "provenance": "v0.5.1 compiled renderer + isolated demo payload; no UI redrawing",
-      "processing": "lossless PNG copy only; no cropping, recoloring or UI changes"
+      "processing": "lossless 2x PNG capture from v0.5.1 compiled renderer in pure light mode; no UI redrawing"
     },
     {
       "asset": "assets/v051-staged-math.png",
       "source": "docs/images/v0.5.1/staged-math.png",
-      "source_sha256": "d06d00321c0e94adbd0533ea869ffd9c366a8cbd225cd6f58359dd173df1051d",
+      "source_sha256": "3e22015eeb13abb1542432786793c94943b201bc427c22d1ceca36dad76f95ce",
       "size": [
         1040,
         1132
       ],
       "version": "0.5.1",
       "provenance": "v0.5.1 compiled renderer + isolated demo payload; no UI redrawing",
-      "processing": "lossless PNG copy only; no cropping, recoloring or UI changes"
+      "processing": "lossless 2x PNG capture from v0.5.1 compiled renderer in pure light mode; no UI redrawing"
     },
     {
       "asset": "assets/v051-quick-switcher.png",
       "source": "docs/images/v0.5.1/quick-switcher.png",
-      "source_sha256": "acfb15c418581e4d2d635e67c00d12f1429f3543a120a7c396fb3fdd4ab16aeb",
+      "source_sha256": "5ca34a5bcdef8c2b3182bee9f095b5108aee37e44c7e07e86b2f4fda7087aa9e",
       "size": [
         1040,
         1132
       ],
       "version": "0.5.1",
       "provenance": "v0.5.1 compiled renderer + isolated demo payload; no UI redrawing",
-      "processing": "lossless PNG copy only; no cropping, recoloring or UI changes"
+      "processing": "lossless 2x PNG capture from v0.5.1 compiled renderer in pure light mode; no UI redrawing"
     },
     {
       "asset": "assets/v051-dark-code.png",
       "source": "docs/images/v0.5.1/dark-code.png",
-      "source_sha256": "b7ac4bac50722d2c3367cf3d9dd45afebfacf8a81a7f9d210da2fa932de5a6eb",
+      "source_sha256": "0a86b2236a9611f7beea0ed265089b557c35bb110ad2e8ca8d71a615af2f438b",
       "size": [
         1040,
         792
       ],
       "version": "0.5.1",
       "provenance": "v0.5.1 compiled renderer + isolated demo payload; no UI redrawing",
-      "processing": "lossless PNG copy only; no cropping, recoloring or UI changes"
+      "processing": "lossless 2x PNG capture from v0.5.1 compiled renderer in pure light mode; no UI redrawing"
     }
   ],
   "historical_screenshots": [
