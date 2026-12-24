@@ -4,6 +4,7 @@ import { ADHD_READ_PROMPT, EXAM_TRANSLATE_PROMPT, STEP_TRACE_PROMPT, UNSLOP_ZH_P
 export const CONFIG_VERSION = 7
 
 export const DEFAULT_SHORTCUT = 'Alt+Shift+D'
+export const DEFAULT_APPEND_SHORTCUT = 'Alt+Shift+A'
 
 /* ============================== Built-in prompts ============================== */
 
@@ -115,6 +116,7 @@ export function createDefaultConfig(): AppConfig {
     launchAtLogin: false,
 
     shortcut: DEFAULT_SHORTCUT,
+    appendShortcut: DEFAULT_APPEND_SHORTCUT,
     selectionMode: 'auto',
     clipboardFallback: false,
     hideOnBlur: false,

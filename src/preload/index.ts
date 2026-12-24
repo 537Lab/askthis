@@ -3,6 +3,7 @@ import { IPC } from '@shared/ipc'
 import type { PopupApi, SettingsApi } from '@shared/api'
 import type {
   ActivatePayload,
+  AppendSnippetPayload,
   FetchModelsResult,
   HistoryEntry,
   PlatformInfo,
@@ -53,6 +54,8 @@ const popupApi: PopupApi = {
     close: () => ipcRenderer.send(IPC.PopupClose),
     resize: (height: number) => ipcRenderer.send(IPC.PopupResize, height),
     setPinned: (pinned: boolean) => ipcRenderer.send(IPC.PopupSetPinned, pinned),
+    appendSelection: () => ipcRenderer.send(IPC.PopupAppendSelection),
+    onAppendSnippet: (cb) => subscribe<AppendSnippetPayload>(IPC.PopupAppendSnippet, cb),
     quickSwitch: (patch: SessionOverrides & { popupFontSize?: number; requery?: boolean }): Promise<PublicConfig> =>
       ipcRenderer.invoke(IPC.PopupQuickSwitch, patch)
   },

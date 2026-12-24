@@ -1,0 +1,383 @@
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { EventEmitter } = require('node:events')
+const React = require('react')
+const { loadSource } = require('./load-source.cjs')
+
+const {
+  MAX_STAGED_CHARS,
+  QUICK_FOLLOWUP_CHIPS,
+  composeStagedFollowUp,
+  usePopupStore
+} = loadSource('src/renderer/src/popup/state.ts')
+const { formatConversationAsMarkdown } = loadSource('src/renderer/src/shared/history-export.ts')
+const { t } = loadSource('src/shared/i18n.ts')
+
+function resetStore() {
+  usePopupStore.getState().applyActivate({
+    text: 'initial context',
+    source: 'selection',
+    autoQuery: true
+  })
+  usePopupStore.getState().applyEvent({ type: 'start', requestId: 'r1', model: 'm1' })
+  usePopupStore.getState().applyDeltas([{ channel: 'text', delta: 'initial answer' }])
+  usePopupStore.getState().applyEvent({ type: 'done', requestId: 'r1', elapsedMs: 120 })
+}
+
+function appAppendHarness({ visible = true, pinned = true, focused = false, trusted = true, capture = { text: 'grabbed snippet', source: 'selection' } } = {}) {
+  const calls = [], sent = []
+  const cfg = { selectionMode: 'auto', clipboardFallback: false, shortcut: 'Alt+Shift+D', appendShortcut: 'Alt+Shift+A' }
+  const { AskThisApp } = loadSource('src/main/app.ts', {
+    electron: { screen: { getCursorScreenPoint: () => ({ x: 0, y: 0 }) } },
+    './services/permissions': { getAccessibilityStatus: () => ({ trusted }) },
+    './services/selection': {
+      captureText: async () => {
+        calls.push('capture')
+        return capture
+      }
+    },
+    './services/session': {
+      QuerySession: class {
+        constructor() { throw new Error('append must never create or start a QuerySession') }
+      }
+    },
+    './windows/popup': {},
+    './windows/settings': {},
+    './tray': { destroyTray: () => {} },
+    './ai/client': {},
+    './services/shortcuts': {
+      registerShortcut: () => true,
+      registerAppendShortcut: () => false,
+      unregisterAppendShortcut: () => calls.push('unregisterAppend'),
+      getRegisteredShortcut: () => 'Alt+Shift+D',
+      registerEscapeGuard: () => true,
+      unregisterEscapeGuard: () => {},
+      unregisterAll: () => {}
+    },
+    './utils/paths': { rendererEntry: () => 'popup', preloadPath: () => 'preload' }
+  }, { process: { platform: 'darwin' } })
+
+  const app = Object.create(AskThisApp.prototype)
+  app.store = { get: () => cfg }
+  app.history = {}
+  app.opening = false
+  app.appending = false
+  app.quitting = false
+  app.quickLookGeneration = 1
+  app.session = { id: 'live-session', dispose: () => calls.push('dispose'), submit: () => calls.push('submit') }
+  app.popup = {
+    isVisible: () => visible,
+    isPinned: () => pinned,
+    browserWindow: { isFocused: () => focused },
+    suspendForCapture: () => { visible = false; calls.push('suspend') },
+    resumeAfterCapture: () => { visible = true; calls.push('resume') },
+    send: (channel, payload) => sent.push({ channel, payload })
+  }
+  return {
+    app,
+    calls,
+    sent,
+    setVisible: (v) => { visible = v },
+    setPinned: (v) => { pinned = v }
+  }
+}
+
+function popupComponentHarness({ initialStatus = 'done', draft = '' } = {}) {
+  const calls = [], effects = [], refs = [], timers = [], listeners = {}, cells = []
+  let cursor = 0, refCursor = 0
+  resetStore()
+  if (initialStatus !== 'done') {
+    usePopupStore.getState().applyActivate({ text: 'q', source: 'selection', autoQuery: true })
+  }
+  const usePopupStoreHook = (select) => (select ? select(usePopupStore.getState()) : usePopupStore.getState())
+  usePopupStoreHook.getState = () => usePopupStore.getState()
+  const empty = () => null
+  const { App } = loadSource('src/renderer/src/popup/App.tsx', {
+    react: {
+      ...React,
+      useCallback: (fn) => refs[refCursor++] ??= fn,
+      useEffect: (effect) => effects.push(effect),
+      useLayoutEffect: (effect) => effects.push(effect),
+      useRef: (initial) => { const i = refCursor++; return refs[i] ??= { current: initial } },
+      useState: (initial) => {
+        const i = cursor++
+        if (!(i in cells)) cells[i] = i === 0 && initial === '' ? draft : typeof initial === 'function' ? initial() : initial
+        return [cells[i], (value) => { cells[i] = typeof value === 'function' ? value(cells[i]) : value }]
+      }
+    },
+    './state': { usePopupStore: usePopupStoreHook },
+    '../shared/ui': { useT: () => (key, vars) => t('zh-CN', key, vars), LocaleProvider: empty, Button: empty, IconButton: empty, Spinner: empty },
+    '../shared/icons': { CloseIcon: empty, CopyIcon: empty, CheckIcon: empty, StopIcon: empty, LockIcon: empty, LogoIcon: empty, GearIcon: empty, RefreshIcon: empty, PinIcon: empty },
+    '../shared/markdown': { Markdown: empty }
+  }, {
+    document: {},
+    navigator: { language: 'zh-CN' },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    requestAnimationFrame: () => 0,
+    window: {
+      getSelection: () => null,
+      api: {
+        config: { get: () => Promise.resolve(null), onChanged: () => () => {} },
+        app: { openSettings: () => calls.push(['openSettings']) },
+        popup: {
+          resize: () => {},
+          copy: async (text) => { calls.push(['copy', text]) },
+          regenerate: () => calls.push(['regenerate']),
+          send: (text) => calls.push(['send', text]),
+          close: () => calls.push(['close']),
+          stop: () => calls.push(['stop']),
+          setPinned: (pinned) => calls.push(['setPinned', pinned]),
+          appendSelection: () => calls.push(['appendSelection']),
+          quickSwitch: () => Promise.resolve(null)
+        }
+      },
+      setTimeout: (cb) => { timers.push(cb); return timers.length },
+      clearTimeout: () => {},
+      addEventListener: (type, cb) => { listeners[type] = cb },
+      removeEventListener: () => {}
+    }
+  })
+
+  const card = App().props.children.type
+  effects.length = 0; refs.length = 0; cells.length = 0; cursor = 0; refCursor = 0
+  let tree = card()
+  const render = () => { cursor = 0; refCursor = 0; tree = card(); return tree }
+  function find(element, predicate) {
+    if (!element || typeof element !== 'object') return null
+    if (predicate(element)) return element
+    if (element.type?.$$typeof === Symbol.for('react.memo')) return find({ ...element, type: element.type.type }, predicate)
+    for (const child of [element.props?.children].flat(Infinity)) {
+      const hit = find(child, predicate)
+      if (hit) return hit
+    }
+    return null
+  }
+  function findAll(element, predicate, out = []) {
+    if (!element || typeof element !== 'object') return out
+    if (predicate(element)) out.push(element)
+    if (element.type?.$$typeof === Symbol.for('react.memo')) return findAll({ ...element, type: element.type.type }, predicate, out)
+    for (const child of [element.props?.children].flat(Infinity)) findAll(child, predicate, out)
+    return out
+  }
+  return { calls, effects, listeners, render, find: (p) => find(tree, p), findAll: (p) => findAll(tree, p) }
+}
+
+test('1) appending 3 snippets preserves exact content and order in the composed request', () => {
+  resetStore()
+  const store = usePopupStore.getState()
+  assert.equal(store.appendStagedSnippet('第一段原文 A'), true)
+  assert.equal(store.appendStagedSnippet('第二段原文\n带换行 B'), true)
+  assert.equal(store.appendStagedSnippet('第三段原文 `code()` C'), true)
+
+  const snippets = usePopupStore.getState().stagedSnippets
+  assert.equal(snippets.length, 3)
+  assert.deepEqual(Array.from(snippets, (s) => s.text), [
+    '第一段原文 A',
+    '第二段原文\n带换行 B',
+    '第三段原文 `code()` C'
+  ])
+
+  const composed = composeStagedFollowUp(snippets, '对比这三段的核心差异')
+  assert.equal(
+    composed,
+    '[片段 1]\n第一段原文 A\n\n[片段 2]\n第二段原文\n带换行 B\n\n[片段 3]\n第三段原文 `code()` C\n\n对比这三段的核心差异'
+  )
+})
+
+test('2) removing snippet #2 excludes it while keeping #1 and #3 in order', () => {
+  resetStore()
+  const store = usePopupStore.getState()
+  store.appendStagedSnippet('alpha')
+  store.appendStagedSnippet('beta')
+  store.appendStagedSnippet('gamma')
+
+  const secondId = usePopupStore.getState().stagedSnippets[1].id
+  usePopupStore.getState().removeStagedSnippet(secondId)
+
+  const remaining = usePopupStore.getState().stagedSnippets
+  assert.deepEqual(Array.from(remaining, (s) => s.text), ['alpha', 'gamma'])
+  assert.equal(
+    composeStagedFollowUp(remaining, 'compare'),
+    '[片段 1]\nalpha\n\n[片段 2]\ngamma\n\ncompare'
+  )
+})
+
+test('3) append-only triggers 0 model requests; quick chip sends once with staged snippets and blocks double-send while busy', async () => {
+  const main = appAppendHarness({ visible: true, pinned: true, focused: true, capture: { text: 'selected excerpt', source: 'selection' } })
+  await main.app.appendSelectionToPopup()
+  assert.deepEqual(main.calls, ['suspend', 'capture', 'resume'])
+  assert.equal(main.calls.includes('dispose'), false, 'append must preserve live QuerySession')
+  assert.equal(main.calls.includes('submit'), false, 'append must send 0 model requests')
+  assert.deepEqual(structuredClone(main.sent), [{ channel: 'popup:append-snippet', payload: { text: 'selected excerpt', source: 'selection' } }])
+
+  const h = popupComponentHarness({ initialStatus: 'done' })
+  usePopupStore.getState().appendStagedSnippet('snippet one')
+  h.render()
+
+  const chips = h.findAll((el) => el.props?.className === 'quick-chip')
+  assert.equal(chips.length, 3)
+  assert.deepEqual(chips.map((c) => c.props.children), ['举个反例', '画成对比表', '代入数字算一遍'])
+  assert.equal(h.calls.length, 0, 'rendering/staging produces 0 sends')
+
+  // Rapid double-click on the first quick chip must send exactly once.
+  chips[0].props.onClick()
+  chips[0].props.onClick()
+
+  const sends = h.calls.filter(([action]) => action === 'send')
+  assert.equal(sends.length, 1)
+  assert.equal(
+    sends[0][1],
+    `[片段 1]\nsnippet one\n\n${t('zh-CN', 'popup.chip.counterexample.prompt')}`
+  )
+  assert.equal(usePopupStore.getState().stagedSnippets.length, 0)
+  assert.equal(usePopupStore.getState().status, 'waiting')
+
+  h.render()
+  assert.equal(h.findAll((el) => el.props?.className === 'quick-chip').length, 0, 'chips hide while busy')
+})
+
+test('4) unpinning/reactivating clears staged snippets, ignores append when unpinned/hidden, and rejects overflow without silent truncation', async () => {
+  // Main process ignores append when hidden or unpinned.
+  const unpinned = appAppendHarness({ visible: true, pinned: false })
+  await unpinned.app.appendSelectionToPopup()
+  assert.equal(unpinned.calls.length, 0)
+  assert.equal(unpinned.sent.length, 0)
+
+  const hidden = appAppendHarness({ visible: false, pinned: true })
+  await hidden.app.appendSelectionToPopup()
+  assert.equal(hidden.calls.length, 0)
+  assert.equal(hidden.sent.length, 0)
+
+  // Unpinning in renderer clears staged snippets immediately.
+  const h = popupComponentHarness({ initialStatus: 'done' })
+  h.effects.forEach((effect) => effect())
+  // Grab button is hidden when unpinned, visible when pinned.
+  assert.equal(h.find((el) => el.props?.className === 'composer__grab'), null)
+  h.listeners.keydown({ key: 'p', metaKey: true, preventDefault: () => {} })
+  h.render()
+  assert.ok(h.find((el) => el.props?.className === 'composer__grab'))
+
+  usePopupStore.getState().appendStagedSnippet('keep me while pinned')
+  assert.equal(usePopupStore.getState().stagedSnippets.length, 1)
+  // Toggle unpin via Cmd+P -> clears staged snippets.
+  h.listeners.keydown({ key: 'p', metaKey: true, preventDefault: () => {} })
+  assert.equal(usePopupStore.getState().stagedSnippets.length, 0)
+  assert.equal(usePopupStore.getState().stagedError, '')
+
+  // Context budget guard: reject overflow without silent truncation.
+  const first = 'A'.repeat(MAX_STAGED_CHARS - 10)
+  assert.equal(usePopupStore.getState().appendStagedSnippet(first), true)
+  assert.equal(usePopupStore.getState().appendStagedSnippet('B'.repeat(11)), false)
+  assert.equal(usePopupStore.getState().stagedSnippets.length, 1)
+  assert.equal(usePopupStore.getState().stagedSnippets[0].text.length, MAX_STAGED_CHARS - 10)
+  assert.equal(usePopupStore.getState().stagedError, 'STAGED_LIMIT_EXCEEDED')
+  h.render()
+  const alertEl = h.find((el) => el.props?.role === 'alert' && el.props?.className?.includes('staged-error'))
+  assert.ok(alertEl)
+  assert.ok(alertEl.props.children.includes(String(MAX_STAGED_CHARS)))
+
+  // Reactivating card clears both staged snippets and stagedError.
+  usePopupStore.getState().applyActivate({ text: 'new card', source: 'selection', autoQuery: true })
+  assert.equal(usePopupStore.getState().stagedSnippets.length, 0)
+  assert.equal(usePopupStore.getState().stagedError, '')
+})
+
+test('4b) independent append shortcut gracefully falls back when taken or conflicting with primary shortcut', () => {
+  const registered = new Map()
+  const taken = new Set(['Alt+Shift+A'])
+  const shortcuts = loadSource('src/main/services/shortcuts.ts', {
+    electron: {
+      globalShortcut: {
+        register(accel, fn) {
+          if (taken.has(accel) || registered.has(accel)) return false
+          registered.set(accel, fn)
+          return true
+        },
+        unregister: (accel) => registered.delete(accel),
+        unregisterAll: () => registered.clear()
+      }
+    }
+  })
+
+  let primaryCalls = 0
+  assert.equal(shortcuts.registerShortcut('Alt+Shift+D', () => primaryCalls++), true)
+  assert.equal(shortcuts.registerAppendShortcut('Alt+Shift+A', () => {}), false)
+  assert.equal(shortcuts.registerAppendShortcut('Alt+Shift+D', () => {}), false)
+  assert.equal(shortcuts.getRegisteredShortcut(), 'Alt+Shift+D')
+  assert.equal(shortcuts.getRegisteredAppendShortcut(), null)
+  registered.get('Alt+Shift+D')()
+  assert.equal(primaryCalls, 1)
+
+  let appendCalls = 0
+  assert.equal(shortcuts.registerAppendShortcut('Alt+Shift+S', () => appendCalls++), true)
+  assert.equal(shortcuts.getRegisteredAppendShortcut(), 'Alt+Shift+S')
+  registered.get('Alt+Shift+S')()
+  assert.equal(appendCalls, 1)
+})
+
+test('4c) PopupWindow suspendForCapture and resumeAfterCapture preserve pinned state, position, and height', () => {
+  const calls = []
+  let bounds = { x: 100, y: 120, width: 480, height: 132 }
+  const screen = new EventEmitter()
+  screen.getCursorScreenPoint = () => ({ x: 10, y: 10 })
+  screen.getDisplayNearestPoint = () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } })
+  screen.getDisplayMatching = () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } })
+  class Window extends EventEmitter {
+    constructor(opts) {
+      super()
+      bounds = { x: 0, y: 0, width: opts.width, height: opts.height }
+      this.webContents = new EventEmitter()
+      this.webContents.setWindowOpenHandler = () => {}
+      this.webContents.isLoadingMainFrame = () => false
+      this.webContents.insertCSS = async () => 'css'
+      this.webContents.removeInsertedCSS = async () => {}
+    }
+    setAlwaysOnTop() {}
+    setVisibleOnAllWorkspaces() {}
+    loadFile() {}
+    isDestroyed() { return false }
+    getBounds() { return { ...bounds } }
+    setBounds(next) { bounds = { ...next } }
+    showInactive() { calls.push('showInactive') }
+    moveTop() { calls.push('moveTop') }
+    hide() { calls.push('hide'); this.emit('blur') }
+  }
+  let blurHidden = 0
+  const { PopupWindow } = loadSource('src/main/windows/popup.ts', {
+    electron: { BrowserWindow: Window, shell: {}, screen }
+  }, { process: { platform: 'darwin', env: {} } })
+  const popup = new PopupWindow(() => ({ windowWidth: 480, maxWindowHeight: 560, hideOnBlur: true }), () => blurHidden++)
+  popup.ensureCreated({ file: 'popup.html' }, 'preload.js')
+  popup.show(false)
+  popup.setHeight(310)
+  popup.setPinned(true)
+  bounds = { ...bounds, x: 420, y: 200 }
+  popup.browserWindow.emit('moved')
+
+  popup.suspendForCapture()
+  assert.equal(popup.isPinned(), true)
+  assert.equal(blurHidden, 0)
+  popup.resumeAfterCapture()
+  assert.equal(popup.isPinned(), true)
+  assert.deepEqual(popup.browserWindow.getBounds(), { x: 420, y: 200, width: 480, height: 310 })
+  assert.deepEqual(calls, ['showInactive', 'moveTop', 'hide', 'showInactive', 'moveTop'])
+})
+
+test('5) formatConversationAsMarkdown faithfully preserves all staged snippets and follow-up text', () => {
+  const composed = composeStagedFollowUp(
+    [
+      { text: '定理 A: 所有连续函数都可导？' },
+      { text: '```js\nconst f = x => Math.abs(x)\n```' }
+    ],
+    '请结合这两个片段举个反例'
+  )
+  const md = formatConversationAsMarkdown([
+    { q: '什么是可导性？', a: '函数在某点存在有限导数。' },
+    { q: composed, a: 'f(x) = |x| 在 x = 0 处连续但不可导。' }
+  ])
+
+  assert.ok(md.includes('[片段 1]\n定理 A: 所有连续函数都可导？'))
+  assert.ok(md.includes('[片段 2]\n```js\nconst f = x => Math.abs(x)\n```'))
+  assert.ok(md.includes('请结合这两个片段举个反例'))
+  assert.ok(md.includes('f(x) = |x| 在 x = 0 处连续但不可导。'))
+})

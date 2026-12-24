@@ -116,6 +116,40 @@ html, body { background: transparent; overflow: hidden; }
 
 .composer { flex: none; padding: 11px 12px 10px; border-top: 1px solid var(--border); background: var(--bg-softer); }
 .popup-shell--empty .composer { border-top: 0; padding-top: 4px; background: none; }
+.composer__tools { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+.quick-chips { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.quick-chip, .composer__grab {
+  flex: none; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border-2);
+  background: var(--bg); color: var(--text-2); font: inherit; font-size: 11px; line-height: 1.35;
+  cursor: pointer; white-space: nowrap; transition: background .12s ease, color .12s ease, border-color .12s ease;
+}
+.quick-chip:hover:not(:disabled), .composer__grab:hover:not(:disabled) {
+  background: var(--bg-hover); color: var(--text); border-color: var(--popup-focus);
+}
+.quick-chip:disabled { opacity: .55; cursor: default; }
+.composer__grab { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); font-weight: 550; }
+.composer__grab:hover:not(:disabled) { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.staged-bar { display: flex; flex-direction: column; gap: 5px; margin-bottom: 6px; }
+.staged-list { display: flex; flex-wrap: wrap; gap: 5px; }
+.staged-pill {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0;
+  padding: 2px 4px 2px 7px; border-radius: 999px;
+  border: 1px solid var(--accent-border); background: var(--accent-soft);
+  font-size: 11px; line-height: 1.4;
+}
+.staged-pill__label { flex: none; font-weight: 600; color: var(--accent); white-space: nowrap; }
+.staged-pill__preview {
+  min-width: 0; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-2);
+}
+.staged-pill__remove {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: var(--popup-muted); font: inherit; font-size: 13px; line-height: 1;
+  cursor: pointer;
+}
+.staged-pill__remove:hover { background: var(--bg-hover); color: var(--text); }
+.staged-error { margin-top: 0; padding: 6px 9px; font-size: 11.5px; }
 .composer__field { display: flex; align-items: flex-end; gap: 7px; padding: 8px 8px 8px 11px; border: 1px solid var(--border-2); border-radius: 10px; background: var(--bg); transition: border-color .12s ease; }
 .composer__field:focus-within { border-color: var(--popup-focus); }
 /* Keep a discoverable, keyboard-accessible follow-up entry. Focus changes only

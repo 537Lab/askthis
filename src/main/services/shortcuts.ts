@@ -1,6 +1,7 @@
 import { globalShortcut } from 'electron'
 
 let current: { accelerator: string; handler: () => void } | null = null
+let currentAppend: { accelerator: string; handler: () => void } | null = null
 
 /** Register the single global hotkey. Returns false when the combo is taken. */
 export function registerShortcut(accelerator: string, handler: () => void): boolean {
@@ -46,6 +47,39 @@ export function unregisterAll(): void {
     /* ignore */
   }
   current = null
+  currentAppend = null
+}
+
+/** Register the optional append-selection hotkey independently of the primary shortcut. */
+export function registerAppendShortcut(accelerator: string, handler: () => void): boolean {
+  if (!accelerator || current?.accelerator === accelerator) return false
+  if (currentAppend?.accelerator === accelerator) {
+    currentAppend.handler = handler
+    return true
+  }
+  const registration = { accelerator, handler }
+  try {
+    if (!globalShortcut.register(accelerator, () => registration.handler())) return false
+  } catch {
+    return false
+  }
+  if (currentAppend) globalShortcut.unregister(currentAppend.accelerator)
+  currentAppend = registration
+  return true
+}
+
+export function unregisterAppendShortcut(): void {
+  if (!currentAppend) return
+  try {
+    globalShortcut.unregister(currentAppend.accelerator)
+  } catch {
+    /* ignore */
+  }
+  currentAppend = null
+}
+
+export function getRegisteredAppendShortcut(): string | null {
+  return currentAppend?.accelerator ?? null
 }
 
 export function getRegisteredShortcut(): string | null {

@@ -13,6 +13,7 @@ import type {
 } from '@shared/types'
 import {
   CONFIG_VERSION,
+  DEFAULT_APPEND_SHORTCUT,
   BUILTIN_PROMPTS,
   LEGACY_BUILTIN_PROMPT_SYSTEMS_V2,
   LEGACY_UNSLOP_ZH_SYSTEM_V6,
@@ -396,6 +397,7 @@ export class ConfigStore {
     cfg.requestTimeoutSec = clamp(cfg.requestTimeoutSec, 5, 600, 60)
     cfg.historyLimit = clamp(cfg.historyLimit, 0, 500, 50)
     if (typeof cfg.shortcut !== 'string' || cfg.shortcut.trim() === '') cfg.shortcut = 'Alt+Shift+D'
+    if (typeof cfg.appendShortcut !== 'string' || cfg.appendShortcut.trim() === '') cfg.appendShortcut = DEFAULT_APPEND_SHORTCUT
     for (const key of ['launchAtLogin', 'clipboardFallback', 'hideOnBlur', 'showReasoning', 'historyEnabled', 'allowPlaintextSecrets'] as const) {
       if (typeof cfg[key] !== 'boolean') cfg[key] = defaults[key]
     }

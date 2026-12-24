@@ -13,7 +13,8 @@ import {
   openAccessibilitySettings,
   promptAccessibility
 } from './services/permissions'
-import { getRegisteredShortcut, registerEscapeGuard, registerShortcut, unregisterAll, unregisterEscapeGuard } from './services/shortcuts'
+import { DEFAULT_APPEND_SHORTCUT } from '@shared/defaults'
+import { getRegisteredShortcut, registerAppendShortcut, registerEscapeGuard, registerShortcut, unregisterAll, unregisterAppendShortcut, unregisterEscapeGuard } from './services/shortcuts'
 import { PopupWindow } from './windows/popup'
 import { SettingsWindow } from './windows/settings'
 import { createTray, destroyTray, refreshTrayMenu, type TrayLabels } from './tray'
@@ -28,6 +29,7 @@ const ALLOWED_PATCH_KEYS = new Set([
   'theme',
   'launchAtLogin',
   'shortcut',
+  'appendShortcut',
   'selectionMode',
   'clipboardFallback',
   'hideOnBlur',
@@ -72,6 +74,7 @@ export class AskThisApp {
   private popupShownAt = 0
   /** Re-entrancy guard: the hotkey can fire again while capture is in flight. */
   private opening = false
+  private appending = false
   private quickLookGeneration = 0
 
   constructor() {
@@ -91,6 +94,7 @@ export class AskThisApp {
     this.applyTheme()
     this.applyLaunchAtLogin(this.store.get().launchAtLogin)
     this.registerHotkey()
+    this.registerAppendHotkey()
     this.setupTray()
 
     this.store.onChange(() => {
@@ -252,6 +256,43 @@ export class AskThisApp {
       // safety net: never hang forever on a broken load
       timer = setTimeout(() => finish(false), 5000)
     })
+  }
+
+  /** 仅在卡片可见且已固定时显式抓取当前选区并追加到待发送片段栏，绝不自动发送请求 */
+  async appendSelectionToPopup(): Promise<void> {
+    if (this.appending || this.opening || this.quitting) return
+    if (!this.popup.isVisible() || !this.popup.isPinned()) return
+    const cfg = this.store.get()
+    const needsPermission = cfg.selectionMode === 'auto' && process.platform === 'darwin' && !getAccessibilityStatus().trusted
+    if (needsPermission) return
+    this.appending = true
+    const generation = this.quickLookGeneration
+    const win = this.popup.browserWindow
+    const wasSuspended = Boolean(win?.isFocused())
+    try {
+      if (wasSuspended) {
+        this.popup.suspendForCapture?.()
+        await sleep(90)
+      }
+      if (this.quitting || generation !== this.quickLookGeneration || !this.popup.isPinned()) return
+      if (!wasSuspended && !this.popup.isVisible()) return
+      let capture: CaptureResult = { text: '', source: 'none' }
+      try {
+        capture = await captureText(cfg.selectionMode, cfg.clipboardFallback)
+      } catch (err) {
+        console.warn('[app] append capture failed:', err)
+      }
+      if (this.quitting || generation !== this.quickLookGeneration || !this.popup.isPinned()) return
+      if (!wasSuspended && !this.popup.isVisible()) return
+      if (capture.text.trim()) {
+        this.popup.send(IPC.PopupAppendSnippet, { text: capture.text, source: capture.source })
+      }
+    } finally {
+      if (wasSuspended && !this.quitting && generation === this.quickLookGeneration) {
+        this.popup.resumeAfterCapture?.()
+      }
+      this.appending = false
+    }
   }
 
   private releasePopup(): void {
@@ -439,13 +480,24 @@ export class AskThisApp {
           if (!Object.keys(safe).length) return this.store.getPublic()
         }
       }
+      if ('appendShortcut' in safe) {
+        const effectivePrimary = safe.shortcut ?? before.shortcut
+        if (typeof safe.appendShortcut !== 'string' || !safe.appendShortcut.trim() || safe.appendShortcut === effectivePrimary || !this.registerAppendHotkey(safe.appendShortcut)) {
+          delete safe.appendShortcut
+          if (!Object.keys(safe).length) return this.store.getPublic()
+        }
+      }
       try {
         this.store.patch(safe)
       } catch (err) {
         if (safe.shortcut && safe.shortcut !== before.shortcut) this.registerHotkey(before.shortcut)
+        if (safe.appendShortcut && safe.appendShortcut !== before.appendShortcut) this.registerAppendHotkey(before.appendShortcut)
         throw err
       }
       const after = this.store.get()
+      if (safe.shortcut && after.appendShortcut === after.shortcut) {
+        unregisterAppendShortcut()
+      }
       if (before.launchAtLogin !== after.launchAtLogin) this.applyLaunchAtLogin(after.launchAtLogin)
       if (
         before.locale !== after.locale ||
@@ -552,6 +604,10 @@ export class AskThisApp {
       this.popup.setPinned(Boolean(pinned))
       this.evaluateEscGuard()
     })
+    ipcMain.on(IPC.PopupAppendSelection, (e) => {
+      if (!this.guardSender(e, 'popup')) return
+      void this.appendSelectionToPopup()
+    })
     ipcMain.on(IPC.QuerySend, (e, text: unknown) => {
       if (!this.guardSender(e, 'popup')) return
       if (typeof text === 'string') void this.session?.submit(text)
@@ -644,6 +700,21 @@ export class AskThisApp {
     })
     if (!ok) {
       console.warn(`[app] failed to register shortcut "${accel}"`)
+    }
+    return ok
+  }
+
+  private registerAppendHotkey(accel = this.store.get().appendShortcut ?? DEFAULT_APPEND_SHORTCUT): boolean {
+    const primary = this.store.get().shortcut
+    if (!accel || accel === primary) {
+      console.warn(`[app] skipped append shortcut "${accel}" (empty or conflicts with primary)`)
+      return false
+    }
+    const ok = registerAppendShortcut(accel, () => {
+      void this.appendSelectionToPopup()
+    })
+    if (!ok) {
+      console.warn(`[app] failed to register append shortcut "${accel}" (primary shortcut unaffected)`)
     }
     return ok
   }

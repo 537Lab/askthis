@@ -1,7 +1,12 @@
 import { create } from 'zustand'
 import type { ActivatePayload, CaptureSource, PublicConfig, QueryEvent, UsageInfo } from '@shared/types'
+import { MAX_STAGED_CHARS, QUICK_FOLLOWUP_CHIPS, composeStagedFollowUp, type StagedSnippet } from './staged'
+
+export { MAX_STAGED_CHARS, QUICK_FOLLOWUP_CHIPS, composeStagedFollowUp, type StagedSnippet }
 
 export type PopupStatus = 'idle' | 'waiting' | 'streaming' | 'done' | 'error'
+
+let nextSnippetId = 0
 
 export interface Turn {
   /** The question of this turn (captured text or follow-up). */
@@ -31,12 +36,17 @@ export interface PopupStore {
   /** Last completed answer to the current question, kept through failed retries. */
   completed: Turn | null
   model: string
+  stagedSnippets: StagedSnippet[]
+  stagedError: string
 
   setConfig(config: PublicConfig): void
   applyActivate(payload: ActivatePayload): void
   applyEvent(event: Exclude<QueryEvent, { type: 'delta' }>): void
   applyDeltas(items: Array<{ channel: 'text' | 'reasoning'; delta: string }>): void
   addUserTurn(text: string): void
+  appendStagedSnippet(text: string): boolean
+  removeStagedSnippet(id: string): void
+  clearStagedSnippets(): void
 }
 
 function newTurn(q: string): Turn {
@@ -56,6 +66,8 @@ export const usePopupStore = create<PopupStore>((set) => ({
   turns: [],
   completed: null,
   model: '',
+  stagedSnippets: [],
+  stagedError: '',
 
   setConfig: (config) => set({ config }),
 
@@ -85,9 +97,37 @@ export const usePopupStore = create<PopupStore>((set) => ({
         historySaveFailed: false,
         turns: restored ?? (payload.text && !payload.needsPermission ? [newTurn(payload.text)] : []),
         completed: restored?.at(-1) ?? null,
-        model: payload.restoredModel ?? ''
+        model: payload.restoredModel ?? '',
+        stagedSnippets: [],
+        stagedError: ''
       }
     }),
+
+  appendStagedSnippet: (text) => {
+    const normalized = text.trim()
+    if (!normalized) return false
+    let accepted = false
+    set((s) => {
+      const currentChars = s.stagedSnippets.reduce((sum, item) => sum + item.text.length, 0)
+      if (currentChars + normalized.length > MAX_STAGED_CHARS) {
+        return { stagedError: 'STAGED_LIMIT_EXCEEDED' }
+      }
+      accepted = true
+      return {
+        stagedSnippets: [...s.stagedSnippets, { id: `snippet-${++nextSnippetId}`, text: normalized }],
+        stagedError: ''
+      }
+    })
+    return accepted
+  },
+
+  removeStagedSnippet: (id) =>
+    set((s) => ({
+      stagedSnippets: s.stagedSnippets.filter((item) => item.id !== id),
+      stagedError: ''
+    })),
+
+  clearStagedSnippets: () => set({ stagedSnippets: [], stagedError: '' }),
 
   addUserTurn: (text) =>
     set((s) => ({

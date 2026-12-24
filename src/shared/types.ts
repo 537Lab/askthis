@@ -94,6 +94,8 @@ export interface AppConfig {
   launchAtLogin: boolean
   /* Interaction */
   shortcut: string
+  /** Optional global hotkey to append the current selection while the card is pinned. */
+  appendShortcut?: string
   selectionMode: SelectionMode
   /** In auto mode, fall back to the clipboard when nothing is selected. */
   clipboardFallback: boolean
@@ -146,6 +148,11 @@ export interface ChatMessage {
 /* ============================== IPC payloads ============================== */
 
 export type CaptureSource = 'selection' | 'clipboard' | 'none'
+
+export interface AppendSnippetPayload {
+  text: string
+  source: CaptureSource
+}
 
 export interface SessionOverrides {
   providerId?: string

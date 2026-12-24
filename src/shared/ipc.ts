@@ -24,6 +24,8 @@ export const IPC = {
   PopupResize: 'popup:resize',
   PopupQuickSwitch: 'popup:quick-switch',
   PopupSetPinned: 'popup:set-pinned',
+  PopupAppendSelection: 'popup:append-selection',
+  PopupAppendSnippet: 'popup:append-snippet', // main → renderer
 
   /* app */
   AppOpenSettings: 'app:open-settings',

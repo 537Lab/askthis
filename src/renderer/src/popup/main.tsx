@@ -15,5 +15,8 @@ window.api.popup.onQueryEvent((event) => {
   if (event.type === 'delta') store.applyDeltas([event])
   else store.applyEvent(event)
 })
+window.api.popup.onAppendSnippet?.((payload) => {
+  usePopupStore.getState().appendStagedSnippet(payload.text)
+})
 
 createRoot(document.getElementById('root')!).render(<App />)

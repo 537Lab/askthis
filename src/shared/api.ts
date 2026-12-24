@@ -1,6 +1,7 @@
 import type {
   AccessibilityStatus,
   ActivatePayload,
+  AppendSnippetPayload,
   FetchModelsResult,
   HistoryEntry,
   PlatformInfo,
@@ -33,6 +34,8 @@ export interface PopupApi {
     close(): void
     resize(height: number): void
     setPinned(pinned: boolean): void
+    appendSelection(): void
+    onAppendSnippet(cb: (payload: AppendSnippetPayload) => void): () => void
     quickSwitch(patch: SessionOverrides & { popupFontSize?: number; requery?: boolean }): Promise<PublicConfig>
   }
   app: {

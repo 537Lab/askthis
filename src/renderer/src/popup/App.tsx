@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { localizeError, resolveLocale } from '@shared/i18n'
+import { MAX_STAGED_CHARS, QUICK_FOLLOWUP_CHIPS, composeStagedFollowUp } from './staged'
 import { usePopupStore, type PopupStatus, type Turn } from './state'
 import { LocaleProvider, useT, Button, IconButton, Spinner } from '../shared/ui'
 import { CloseIcon, CopyIcon, CheckIcon, MessageIcon, StopIcon, LockIcon, LogoIcon, RefreshIcon, GearIcon, PinIcon } from '../shared/icons'
@@ -40,6 +41,13 @@ function PopupCard(): React.JSX.Element {
   const [copyNotice, setCopyNotice] = useState<'popup.latestCopied' | 'popup.partialCopied' | 'popup.conversationCopied'>()
   const busy = store.status === 'waiting' || store.status === 'streaming'
   const hasTurns = store.turns.length > 0
+  const stagedSnippets = store.stagedSnippets ?? []
+  const stagedError = store.stagedError ?? ''
+  const stagedErrorText = stagedError === 'STAGED_LIMIT_EXCEEDED'
+    ? t('popup.stagedLimitExceeded', { max: MAX_STAGED_CHARS })
+    : stagedError
+  const showQuickChips = !busy && hasTurns && store.status === 'done'
+  const canSend = Boolean(draft.trim() || stagedSnippets.length > 0)
   const cfg = store.config
   const maxH = cfg?.maxWindowHeight ?? 560
   const maxInputHeight = Math.min(108, Math.max(26, maxH - 170))
@@ -108,6 +116,7 @@ function PopupCard(): React.JSX.Element {
     setPinned(false)
     setActionError('')
     setCopyNotice(undefined)
+    usePopupStore.getState().clearStagedSnippets?.()
     // An activation with a completed turn is a history continuation.
     if (!store.question || store.completed) inputRef.current?.focus()
   }, [store.activationSeq])
@@ -149,6 +158,7 @@ function PopupCard(): React.JSX.Element {
           closeSwitcher()
           return
         }
+        usePopupStore.getState().clearStagedSnippets?.()
         window.api.popup.close()
         return
       }
@@ -200,6 +210,7 @@ function PopupCard(): React.JSX.Element {
         e.preventDefault?.()
         const next = !keyContextRef.current.pinned
         setPinned(next)
+        if (!next) usePopupStore.getState().clearStagedSnippets?.()
         window.api.popup.setPinned?.(next)
         return
       }
@@ -251,13 +262,24 @@ function PopupCard(): React.JSX.Element {
     inputRef.current?.focus()
   }, [])
 
-  const submit = (): void => {
-    const text = draft.trim()
-    if (!text || composingRef.current || ['waiting', 'streaming'].includes(usePopupStore.getState().status)) return
-    setDraft('')
-    usePopupStore.getState().addUserTurn(text)
-    window.api.popup.send(text)
+  const dispatchFollowUp = (promptText: string, clearDraft: boolean): void => {
+    const current = usePopupStore.getState()
+    if (composingRef.current || ['waiting', 'streaming'].includes(current.status)) return
+    const composed = composeStagedFollowUp(current.stagedSnippets ?? [], promptText)
+    if (!composed) return
+    if (clearDraft) setDraft('')
+    current.clearStagedSnippets?.()
+    current.addUserTurn(composed)
+    window.api.popup.send(composed)
     inputRef.current?.focus()
+  }
+
+  const submit = (): void => {
+    dispatchFollowUp(draft, true)
+  }
+
+  const sendQuickChip = (promptText: string): void => {
+    dispatchFollowUp(promptText, false)
   }
 
   return (
@@ -296,13 +318,17 @@ function PopupCard(): React.JSX.Element {
               onClick={() => {
                 const next = !pinned
                 setPinned(next)
+                if (!next) usePopupStore.getState().clearStagedSnippets?.()
                 window.api.popup.setPinned?.(next)
               }}
             >
               <PinIcon size={13} />
             </IconButton>
             <IconButton title={t('popup.settings')} onClick={() => window.api.app?.openSettings?.()}><GearIcon size={13} /></IconButton>
-            <IconButton title={t('popup.close')} onClick={() => window.api.popup.close()}><CloseIcon size={14} /></IconButton>
+            <IconButton title={t('popup.close')} onClick={() => {
+              usePopupStore.getState().clearStagedSnippets?.()
+              window.api.popup.close()
+            }}><CloseIcon size={14} /></IconButton>
           </div>
         </header>
 
@@ -340,7 +366,62 @@ function PopupCard(): React.JSX.Element {
           ) : null}
         </div>
 
-        <div className={`composer${hasTurns ? ' composer--conversation' : ''}${draft.length ? ' composer--draft' : ''}`}>
+        <div className={`composer${hasTurns ? ' composer--conversation' : ''}${draft.length || stagedSnippets.length ? ' composer--draft' : ''}`}>
+          {showQuickChips || pinned ? (
+            <div className="composer__tools">
+              {showQuickChips ? (
+                <div className="quick-chips" role="group" aria-label={t('popup.followup')}>
+                  {QUICK_FOLLOWUP_CHIPS.map((chip) => (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      className="quick-chip"
+                      disabled={busy}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => sendQuickChip(t(chip.promptKey))}
+                    >
+                      {t(chip.labelKey)}
+                    </button>
+                  ))}
+                </div>
+              ) : <span />}
+              {pinned ? (
+                <button
+                  type="button"
+                  className="composer__grab"
+                  title={t('popup.grabSelection.title')}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => window.api.popup.appendSelection?.()}
+                >
+                  {t('popup.grabSelection')}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          {stagedSnippets.length > 0 || stagedErrorText ? (
+            <div className="staged-bar">
+              {stagedSnippets.length > 0 ? (
+                <div className="staged-list" role="list">
+                  {stagedSnippets.map((snippet, idx) => (
+                    <div key={snippet.id} className="staged-pill" role="listitem" title={snippet.text}>
+                      <span className="staged-pill__label">{t('popup.snippetLabel', { n: idx + 1 })}</span>
+                      <span className="staged-pill__preview">{snippet.text.replace(/\s+/g, ' ').trim()}</span>
+                      <button
+                        type="button"
+                        className="staged-pill__remove"
+                        aria-label={t('popup.snippetRemove', { n: idx + 1 })}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => usePopupStore.getState().removeStagedSnippet?.(snippet.id)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              {stagedErrorText ? <div role="alert" className="turn__error staged-error">{stagedErrorText}</div> : null}
+            </div>
+          ) : null}
           <div className="composer__field">
             <textarea ref={inputRef} className="composer__input" rows={1} value={draft} style={{ maxHeight: maxInputHeight }}
               aria-label={hasTurns ? t('popup.ask.placeholder') : t('popup.placeholder')}
@@ -377,7 +458,7 @@ function PopupCard(): React.JSX.Element {
                 <StopIcon size={13} />
               </button>
             ) : (
-              <button key="send" className="composer__action" aria-label={t('popup.send')} title={t('popup.send')} disabled={!draft.trim()}
+              <button key="send" className="composer__action" aria-label={t('popup.send')} title={t('popup.send')} disabled={!canSend}
                 onMouseDown={(event) => event.preventDefault()} onClick={submit}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" /></svg>
               </button>

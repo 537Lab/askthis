@@ -233,6 +233,25 @@ export class PopupWindow {
     this.win?.hide()
   }
 
+  /** 固定卡片抓取选区前临时隐藏，不重置固定状态、位置和高度 */
+  suspendForCapture(): void {
+    if (!this.win || this.win.isDestroyed()) return
+    this.shown = false
+    this.win.hide()
+  }
+
+  /** 抓取结束后以非抢焦点方式恢复卡片，保留原会话与固定状态 */
+  resumeAfterCapture(): void {
+    if (!this.win || this.win.isDestroyed()) return
+    this.shown = true
+    if (process.platform === 'darwin') {
+      this.win.setAlwaysOnTop(true, 'floating')
+      this.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    }
+    this.win.showInactive()
+    this.win.moveTop()
+  }
+
   close(): void {
     this.win?.close()
   }
