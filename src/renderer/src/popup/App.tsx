@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { localizeError, resolveLocale } from '@shared/i18n'
-import { MAX_STAGED_CHARS, composeStagedFollowUp, resolveQuickFollowUpChips } from './staged'
+import { DEFAULT_APPEND_SHORTCUT } from '@shared/defaults'
+import { MAX_STAGED_CHARS, composeStagedFollowUp, formatShortcutHint, resolveQuickFollowUpChips } from './staged'
 import { usePopupStore, type PopupStatus, type Turn } from './state'
 import { LocaleProvider, useT, Button, IconButton, Spinner } from '../shared/ui'
 import { CloseIcon, CopyIcon, CheckIcon, MessageIcon, StopIcon, LockIcon, LogoIcon, RefreshIcon, GearIcon, PinIcon } from '../shared/icons'
@@ -48,6 +49,11 @@ function PopupCard(): React.JSX.Element {
     : stagedError
   const showQuickChips = !busy && hasTurns && store.status === 'done'
   const quickChips = resolveQuickFollowUpChips(store.config?.activePromptId, store.turns[0]?.q ?? store.question)
+  const appendKeyHint = formatShortcutHint(store.config?.appendShortcut || DEFAULT_APPEND_SHORTCUT)
+  const switchKeyHint = formatShortcutHint('CommandOrControl+K')
+  const pinKeyHint = formatShortcutHint('CommandOrControl+P')
+  const settingsKeyHint = formatShortcutHint('CommandOrControl+,')
+  const copyKeyHint = formatShortcutHint('CommandOrControl+Shift+C')
   const canSend = Boolean(draft.trim() || stagedSnippets.length > 0)
   const cfg = store.config
   const maxH = cfg?.maxWindowHeight ?? 560
@@ -317,7 +323,7 @@ function PopupCard(): React.JSX.Element {
           </div>
           <div className="head__actions">
             <IconButton
-              title={pinned ? t('popup.unpin') : t('popup.pin')}
+              title={`${pinned ? t('popup.unpin') : t('popup.pin')} (${pinKeyHint})`}
               active={pinned}
               pressed={pinned}
               onClick={() => {
@@ -328,7 +334,7 @@ function PopupCard(): React.JSX.Element {
             >
               <PinIcon size={13} />
             </IconButton>
-            <IconButton title={t('popup.settings')} onClick={() => window.api.app?.openSettings?.()}><GearIcon size={13} /></IconButton>
+            <IconButton title={`${t('popup.settings')} (${settingsKeyHint})`} onClick={() => window.api.app?.openSettings?.()}><GearIcon size={13} /></IconButton>
             <IconButton title={t('popup.close')} onClick={() => {
               usePopupStore.getState().clearStagedSnippets?.()
               window.api.popup.close()
@@ -392,7 +398,7 @@ function PopupCard(): React.JSX.Element {
               <button
                 type="button"
                 className="composer__grab"
-                title={t('popup.grabSelection.title')}
+                title={t('popup.grabSelection.title', { keys: appendKeyHint })}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => {
                   setPinned(true)
@@ -400,7 +406,8 @@ function PopupCard(): React.JSX.Element {
                   window.api.popup.appendSelection?.()
                 }}
               >
-                {t('popup.grabSelection')}
+                <span>{t('popup.grabSelection')}</span>
+                {appendKeyHint ? <kbd className="composer__grab-key">{appendKeyHint}</kbd> : null}
               </button>
             </div>
           ) : null}
@@ -471,8 +478,17 @@ function PopupCard(): React.JSX.Element {
             )}
           </div>
           {actionError ? <div role="alert" className="turn__error">{actionError}</div> : null}
-          <footer className="composer__hints" hidden={hasTurns && !draft.length}>
-            <span role="status">{busy ? t('popup.draftHint') : <><kbd>↵</kbd> {t('popup.sendHint')}<span className="hint-secondary"> · <kbd>⇧ ↵</kbd> {t('popup.newline')}</span></>}</span>
+          <footer className="composer__hints" hidden={hasTurns && !draft.length && !stagedSnippets.length}>
+            <span role="status">
+              {busy ? (
+                t('popup.draftHint')
+              ) : (
+                <>
+                  <kbd>↵</kbd> {t('popup.sendHint')}
+                  <span className="hint-secondary"> · <kbd>⇧ ↵</kbd> {t('popup.newline')} · <kbd>{switchKeyHint}</kbd> {t('popup.hint.switch')} · <kbd>{pinKeyHint}</kbd> {t('popup.hint.pin')} · <kbd>{copyKeyHint}</kbd> {t('popup.hint.copy')}</span>
+                </>
+              )}
+            </span>
             <span><kbd>esc</kbd> {t('popup.close')}</span>
           </footer>
         </div>

@@ -127,8 +127,9 @@ html, body { background: transparent; overflow: hidden; }
   background: var(--bg-hover); color: var(--text); border-color: var(--popup-focus);
 }
 .quick-chip:disabled { opacity: .55; cursor: default; }
-.composer__grab { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); font-weight: 550; }
+.composer__grab { display: inline-flex; align-items: center; gap: 4px; border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); font-weight: 550; }
 .composer__grab:hover:not(:disabled) { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.composer__grab-key { font: inherit; font-size: 10px; opacity: .82; letter-spacing: .02em; }
 .staged-bar { display: flex; flex-direction: column; gap: 5px; margin-bottom: 6px; }
 .staged-list { display: flex; flex-wrap: wrap; gap: 5px; }
 .staged-pill {

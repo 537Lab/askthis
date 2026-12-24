@@ -75,6 +75,38 @@ export function resolveQuickFollowUpChips(
   return QUICK_FOLLOWUP_CHIPS
 }
 
+export function formatShortcutHint(
+  accelerator: string,
+  isMac = typeof navigator !== 'undefined' && (navigator.platform ?? '').toLowerCase().includes('mac')
+): string {
+  const parts = accelerator.split('+').map((p) => p.trim()).filter(Boolean)
+  if (!parts.length) return ''
+  const mapped = parts.map((part) => {
+    switch (part) {
+      case 'CommandOrControl':
+      case 'CmdOrCtrl':
+        return isMac ? '⌘' : 'Ctrl'
+      case 'Command':
+      case 'Cmd':
+      case 'Super':
+        return isMac ? '⌘' : 'Win'
+      case 'Alt':
+      case 'Option':
+        return isMac ? '⌥' : 'Alt'
+      case 'Shift':
+        return isMac ? '⇧' : 'Shift'
+      case 'Control':
+      case 'Ctrl':
+        return isMac ? '⌃' : 'Ctrl'
+      case 'Escape':
+        return 'Esc'
+      default:
+        return part
+    }
+  })
+  return isMac ? mapped.join('') : mapped.join('+')
+}
+
 export function composeStagedFollowUp(
   snippets: readonly Pick<StagedSnippet, 'text'>[],
   prompt: string
