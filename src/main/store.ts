@@ -15,6 +15,7 @@ import {
   CONFIG_VERSION,
   BUILTIN_PROMPTS,
   LEGACY_BUILTIN_PROMPT_SYSTEMS_V2,
+  LEGACY_UNSLOP_ZH_SYSTEM_V6,
   createDefaultConfig
 } from '@shared/defaults'
 import {
@@ -140,6 +141,17 @@ export class ConfigStore {
     if ((typeof raw.version !== 'number' || raw.version < 6) && Array.isArray(raw.prompts) &&
         !raw.prompts.some((p) => p?.id === UNSLOP_ZH_PROMPT.id)) {
       raw.prompts = [...raw.prompts, UNSLOP_ZH_PROMPT]
+    }
+    // v7 upgrades only the exact untouched v6 `unslop-zh` built-in prompt so custom
+    // edits, renames, templates, ordering, non-builtin copies, and deletions stay intact.
+    if ((typeof raw.version !== 'number' || raw.version < 7) && Array.isArray(raw.prompts)) {
+      raw.prompts = raw.prompts.map((p) => {
+        if (!p || typeof p !== 'object' || p.id !== UNSLOP_ZH_PROMPT.id || p.builtin === false || typeof p.system !== 'string') {
+          return p
+        }
+        if (p.system !== LEGACY_UNSLOP_ZH_SYSTEM_V6) return p
+        return { ...p, system: UNSLOP_ZH_PROMPT.system }
+      })
     }
   }
 

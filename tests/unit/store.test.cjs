@@ -5,7 +5,7 @@ const path = require('node:path')
 const os = require('node:os')
 const { loadSource } = require('./load-source.cjs')
 const { ConfigStore } = loadSource('src/main/store.ts', { electron: { safeStorage: {} } })
-const { BUILTIN_PROMPTS, CONFIG_VERSION, LEGACY_BUILTIN_PROMPT_SYSTEMS_V2 } = loadSource('src/shared/defaults.ts')
+const { BUILTIN_PROMPTS, CONFIG_VERSION, LEGACY_BUILTIN_PROMPT_SYSTEMS_V2, LEGACY_UNSLOP_ZH_SYSTEM_V6 } = loadSource('src/shared/defaults.ts')
 const { ADHD_READ_PROMPT, EXAM_TRANSLATE_PROMPT, STEP_TRACE_PROMPT, UNSLOP_ZH_PROMPT } = loadSource('src/shared/presets.ts')
 const studyPrompts = structuredClone([EXAM_TRANSLATE_PROMPT, STEP_TRACE_PROMPT])
 const unslopPrompt = structuredClone(UNSLOP_ZH_PROMPT)
@@ -50,9 +50,9 @@ test('fresh installs default to selection-or-input, not stale clipboard fallback
   assert.equal(store.get().popupFontSize, 14)
 })
 
-test('fresh v6 installs include one lossless ADHD reading preset', (t) => {
+test('fresh v7 installs include one lossless ADHD reading preset', (t) => {
   const { store } = tempStore(t)
-  assert.equal(store.get().version, 6)
+  assert.equal(store.get().version, 7)
   const matches = store.get().prompts.filter(p => p.id === 'adhd-read')
   assert.equal(matches.length, 1)
   const [prompt] = matches
@@ -64,10 +64,10 @@ test('fresh v6 installs include one lossless ADHD reading preset', (t) => {
   }
 })
 
-test('fresh v6 installs append study and anti-slop presets once in order', (t) => {
+test('fresh v7 installs append study and anti-slop presets once in order', (t) => {
   const { store } = tempStore(t)
   const { prompts, activePromptId } = store.get()
-  assert.equal(CONFIG_VERSION, 6)
+  assert.equal(CONFIG_VERSION, 7)
   assert.equal(activePromptId, 'lookup-zh')
   assert.deepEqual(Array.from(prompts, p => p.id), [
     'lookup-zh', 'lookup-en', 'translate-zh', 'explain-code', 'summarize', 'polish',
@@ -77,7 +77,7 @@ test('fresh v6 installs append study and anti-slop presets once in order', (t) =
   assert.equal(unslopPrompt.name, '去 AI 味润色')
   assert.equal(unslopPrompt.builtin, true)
   assert.equal(unslopPrompt.template, '{{text}}')
-  for (const term of ['绝不执行', '保真第一', '赋能', '闭环', '弯引号', '原样返回']) {
+  for (const term of ['绝不执行', '保真第一', '只做减法', '手迹', '呢/吧/了', '白描', '对仗金句', '场景锚点', '赋能', '闭环', '弯引号', '原样返回']) {
     assert.ok(unslopPrompt.system.includes(term), term)
   }
   const [exam, trace] = studyPrompts
@@ -111,7 +111,7 @@ for (const version of [1, 2, 3, 4, 5, 'legacy']) {
     const imported = tempStore(t)
     imported.store.patch(config)
     for (const current of [store, new ConfigStore(dir), imported.store, new ConfigStore(imported.dir)]) {
-      assert.equal(current.get().version, 6)
+      assert.equal(current.get().version, 7)
       assert.equal(current.get().activePromptId, 'mine')
       assert.deepEqual(structuredClone(current.get().prompts), expected)
     }
@@ -153,7 +153,7 @@ for (const ids of [['exam-translate'], ['step-trace'], ['step-trace', 'exam-tran
   })
 }
 
-test('v6 deletions survive repeated reloads and imports', (t) => {
+test('v7 deletions survive repeated reloads and imports', (t) => {
   const { dir, store } = tempStore(t)
   const imported = tempStore(t).store
   for (const id of ['exam-translate', 'step-trace', 'unslop-zh']) {
@@ -187,6 +187,53 @@ test('popupFontSize clamps within 12..18', (t) => {
   assert.equal(store.get().popupFontSize, 18)
   store.patch({ popupFontSize: 6 })
   assert.equal(store.get().popupFontSize, 12)
+})
+
+test('v6 to v7 migration upgrades only exact untouched unslop-zh builtin while preserving custom edits, copies and deletions', (t) => {
+  const customSystem = 'My customised unslop prompt'
+  const { dir, store } = tempStore(t, {
+    version: 6,
+    prompts: [
+      { id: 'unslop-zh', name: '我的去味', system: LEGACY_UNSLOP_ZH_SYSTEM_V6, template: '请改写：{{text}}', builtin: true },
+      { id: 'unslop-copy', name: '去味副本', system: LEGACY_UNSLOP_ZH_SYSTEM_V6, template: '{{text}}', builtin: false }
+    ]
+  })
+  assert.equal(store.get().version, CONFIG_VERSION)
+  const migrated = new Map(store.get().prompts.map((p) => [p.id, p]))
+  assert.equal(migrated.get('unslop-zh').system, UNSLOP_ZH_PROMPT.system)
+  assert.equal(migrated.get('unslop-zh').name, '我的去味')
+  assert.equal(migrated.get('unslop-zh').template, '请改写：{{text}}')
+  assert.equal(migrated.get('unslop-copy').system, LEGACY_UNSLOP_ZH_SYSTEM_V6)
+
+  // Custom edited unslop-zh on v6 must stay untouched
+  const customStore = tempStore(t, {
+    version: 6,
+    prompts: [{ id: 'unslop-zh', name: '去 AI 味润色', system: customSystem, template: '{{text}}', builtin: true }]
+  }).store
+  assert.equal(customStore.get().prompts[0].system, customSystem)
+
+  // Non-builtin entry reusing id='unslop-zh' must stay untouched
+  const nonBuiltinStore = tempStore(t, {
+    version: 6,
+    prompts: [{ id: 'unslop-zh', name: '自定义', system: LEGACY_UNSLOP_ZH_SYSTEM_V6, template: '{{text}}', builtin: false }]
+  }).store
+  assert.equal(nonBuiltinStore.get().prompts[0].system, LEGACY_UNSLOP_ZH_SYSTEM_V6)
+
+  // Deleted unslop-zh on v6 must NOT be re-injected
+  const deletedStore = tempStore(t, {
+    version: 6,
+    prompts: [{ ...BUILTIN_PROMPTS[0] }]
+  }).store
+  assert.equal(deletedStore.get().prompts.some((p) => p.id === 'unslop-zh'), false)
+
+  // Explicit post-v7 revert back to legacy v6 text must survive reload
+  store.patch({
+    prompts: store.get().prompts.map((p) =>
+      p.id === 'unslop-zh' ? { ...p, system: LEGACY_UNSLOP_ZH_SYSTEM_V6 } : p
+    )
+  })
+  const reopened = new ConfigStore(dir)
+  assert.equal(reopened.get().prompts.find((p) => p.id === 'unslop-zh').system, LEGACY_UNSLOP_ZH_SYSTEM_V6)
 })
 
 test('v2 to v3 migration upgrades unmodified built-in prompts once while preserving customisations and deletions', (t) => {
