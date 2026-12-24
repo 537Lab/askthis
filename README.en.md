@@ -47,7 +47,7 @@ Screenshots show the actual macOS app UI from the v0.1.5 packaged build. Answers
 - **Type directly (since v0.1.4)**: with nothing selected, open an empty card with the input focused. Type and press `Enter` to send, `Shift+Enter` for a new line, or `Esc` to close.
 - **Your clipboard, your choice**: paste into the input and send, or explicitly choose **Clipboard only** in Settings → General or enable automatic-mode clipboard fallback to query clipboard text directly.
 - **Read as it streams**: stop, regenerate, copy, and view collapsible reasoning when the model provides it.
-- **Choose models and prompts**: multiple providers, compatible APIs, custom prompts, and presets for lookup, translation, code explanation, summaries and polishing.
+- **Choose models and prompts**: multiple providers, compatible APIs, custom prompts, and 10 built-in presets covering lookup, translation, code explanation, summaries, polishing, plus **ADHD-Friendly Reading**, **Exam-Safe Translation**, **Step-by-Step Hand Trace & Shape Tracking**, and **Humanized Polish** (anti-AI-slop while preserving author voice).
 - **Keep it on your desktop**: light / dark themes, Chinese / English UI and local history.
 
 > **Scope:** AskThis handles text, not screenshot recognition / OCR. For images, scanned pages or interfaces with no selectable text, extract the text yourself and paste it in. Selection capture depends on the app and system permissions; it does not work in every application.

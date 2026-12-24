@@ -297,7 +297,13 @@ async function runLiveEval(fixtures, options) {
 
     const userContent = preset.template.replace('{{text}}', fixture.input)
     const headers = { 'Content-Type': 'application/json' }
-    if (apiKey) headers.Authorization = `Bearer ${apiKey}`
+    if (apiKey) {
+      if (options.authHeader) {
+        headers[options.authHeader] = apiKey
+      } else {
+        headers.Authorization = `Bearer ${apiKey}`
+      }
+    }
 
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -368,6 +374,7 @@ export function parseArgs(argv) {
     liveUrl: null,
     model: null,
     apiKey: null,
+    authHeader: null,
     preset: null,
     fixture: null,
     timeoutMs: 30000,
@@ -397,6 +404,9 @@ export function parseArgs(argv) {
       i++
     } else if (arg === '--api-key') {
       opts.apiKey = takeValue('--api-key', i)
+      i++
+    } else if (arg === '--auth-header') {
+      opts.authHeader = takeValue('--auth-header', i)
       i++
     } else if (arg === '--preset') {
       opts.preset = takeValue('--preset', i)

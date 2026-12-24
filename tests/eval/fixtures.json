@@ -200,10 +200,10 @@
       "mustInclude": ["白话直解", "核心公式与适用前提", "考场常见陷阱", "independent", "95%"],
       "mustIncludeAny": [
         ["confidence interval", "置信区间"],
-        ["s / √n", "s/√n", "\\frac{s}{\\sqrt{n}}", "s / sqrt(n)"]
+        ["s / √n", "s/√n", "\\frac{s}{\\sqrt{n}}", "\\frac{s}{\\sqrt n}", "s / sqrt(n)", "s/sqrt(n)"]
       ],
       "mustMatch": [
-        { "pattern": "n\\s*(?:>=|≥|不小于|大于等于)\\s*30", "flags": "i", "label": "threshold-n-ge-30" },
+        { "pattern": "n\\s*(?:>=|≥|\\\\geq|\\\\ge\\b|不小于|大于等于)\\s*30", "flags": "i", "label": "threshold-n-ge-30" },
         { "pattern": "z_?\\{?(?:α|\\\\alpha)/2\\}?", "label": "critical-value-z-alpha-half" }
       ],
       "mustNotInclude": ["希望这对你有帮助"],
@@ -238,8 +238,11 @@
     "description": "逐步手算与维度追踪需包含至少含一行真实数据的 Markdown 维度表、逐步手算过程、输出 shape (B, H, T, T) 及包含公式/维度/规则实质内容的 3–5 行 A4 速查卡代码块。",
     "input": "Compute attention scores S = Q @ K.T where Q has shape (B, H, T, d_k) and K has shape (B, H, T, d_k).",
     "grader": {
-      "mustInclude": ["逐步手算", "(B, H, T, T)"],
+      "mustInclude": ["逐步手算"],
       "mustIncludeAny": [["符号与维度表", "维度表"]],
+      "mustMatch": [
+        { "pattern": "\\(\\s*B\\s*,\\s*H\\s*,\\s*T\\s*,\\s*T\\s*\\)", "label": "output-shape-BHTT" }
+      ],
       "requireTable": true,
       "requireCodeBlockLines": { "min": 3, "max": 5 },
       "requireCodeBlockMustIncludeAny": [
@@ -258,8 +261,12 @@
     "description": "输入维度不匹配（(3, 4) 与 (5, 2) 相乘）时，必须明确指出出错步骤与原因，同时满足含真实数据行的表格与含实质内容的 3–5 行速查块格式。",
     "input": "Evaluate C = A @ B where A has shape (3, 4) and B has shape (5, 2).",
     "grader": {
-      "mustInclude": ["(3, 4)", "(5, 2)"],
+      "mustInclude": [],
       "mustIncludeAny": [["不匹配", "无法相乘", "维度冲突", "不一致"]],
+      "mustMatch": [
+        { "pattern": "\\(\\s*3\\s*,\\s*4\\s*\\)", "label": "input-shape-3x4" },
+        { "pattern": "\\(\\s*5\\s*,\\s*2\\s*\\)", "label": "input-shape-5x2" }
+      ],
       "requireTable": true,
       "requireCodeBlockLines": { "min": 3, "max": 5 },
       "requireCodeBlockMustIncludeAny": [
