@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.3] - 2026-12-25
+
+### 中文
+
+- **Windows 选区模拟复制稳定性修复**：Windows 模拟复制前主动释放 `Alt` / `Shift` / `Win` 修饰键，避免按 `Alt+Shift+D` 松键稍慢时触发 `Ctrl+Alt+Shift+C` 导致抓空（完整保留剪贴板并发防泄漏保护）。
+- **跨平台界面与新手文档同步**：统一非 macOS 提示词快捷键标识为 `Ctrl+1..6`（替代 `^1..6`）；同步更新中英文快速上手指南（`docs/quick-start*.md`）、`README.md` 与英文官网菜单/按钮名称（`Providers` / `Shortcut & Interaction` / `复制` / `重试`），补全 Linux `xclip` / `xsel` / `wl-paste` 说明。
+
+### English
+
+- **Windows selection capture reliability**: Release `Alt` / `Shift` / `Win` modifiers before injecting `Ctrl+C` on Windows so triggering `Alt+Shift+D` never collides into `Ctrl+Alt+Shift+C`, while preserving strict concurrent-clipboard privacy safeguards.
+- **Cross-platform UI & docs sync**: Display `Ctrl+1..6` instead of `^1..6` on Windows/Linux prompt shortcuts; aligned Chinese/English quick-start guides, README, and English website labels (`Providers`, `Shortcut & Interaction`, `Copy`, `Retry`) and Linux `xclip`/`xsel`/`wl-paste` notes.
+
 ## [0.5.2] - 2026-12-25
 
 ### 中文

@@ -25,7 +25,7 @@ export function PromptsSection(): React.JSX.Element {
       editing.name !== builtinVersion.name)
   const isActive = config.activePromptId === editing.id
 
-  const shortcut = navigator.platform.toLowerCase().includes('mac') ? '⌘' : '^'
+  const shortcut = navigator.platform.toLowerCase().includes('mac') ? '⌘' : 'Ctrl+'
   const move = (step: -1 | 1): void => {
     void patch((latest) => {
       const prompts = [...latest.prompts]

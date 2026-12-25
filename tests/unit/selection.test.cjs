@@ -223,6 +223,7 @@ for (const platform of ['darwin', 'win32']) {
       assert.deepEqual(h.writes, [])
       if (platform === 'win32') {
         assert.match(h.commands[2], /GetClipboardSequenceNumber\(\) -ne \$before/)
+        assert.match(h.commands[2], /foreach \(\$vk in @\(0xA4, 0xA5, 0x12, 0xA0, 0xA1, 0x10, 0x5B, 0x5C\)\)/)
         assert.match(h.commands[2], /GetClipboardOwner\(\)/)
         assert.match(h.commands[2], /\$stable\+\+/)
       }

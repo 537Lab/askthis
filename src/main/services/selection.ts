@@ -169,6 +169,11 @@ $kb = Add-Type -MemberDefinition $signature -Name 'AskThisKeyboard' -Namespace '
 [uint32]$target = 0
 [void]$kb::GetWindowThreadProcessId($kb::GetForegroundWindow(), [ref]$target)
 if ($kb::GetClipboardSequenceNumber() -ne $before) { return 'ASKTHIS_CONFLICT' }
+# Release Alt/Shift/Win modifiers from the global trigger hotkey before sending Ctrl+C.
+foreach ($vk in @(0xA4, 0xA5, 0x12, 0xA0, 0xA1, 0x10, 0x5B, 0x5C)) {
+  $kb::keybd_event($vk, 0, 2, [System.UIntPtr]::Zero)
+}
+Start-Sleep -Milliseconds 15
 $kb::keybd_event(0x11, 0, 0, [System.UIntPtr]::Zero)
 $kb::keybd_event(0x43, 0, 0, [System.UIntPtr]::Zero)
 Start-Sleep -Milliseconds 30

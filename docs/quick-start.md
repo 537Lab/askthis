@@ -49,9 +49,9 @@ This removes the download quarantine flag from the specified AskThis app. It is 
 
 ### Linux
 
-Download the appropriate `.AppImage` or `.deb`. Linux builds have not been tested on real hardware. X11 selection capture needs `xdotool`; on Wayland, use manual input / paste. Global shortcut support depends on the desktop environment.
+Download the appropriate `.AppImage` or `.deb`. Linux builds have not been tested on real hardware. X11 tries primary selection (`xclip` / `xsel`) before falling back to `xdotool`; Wayland uses `wl-paste` for primary selection when available, otherwise use manual input / paste. Global shortcut support depends on the desktop environment.
 
-> **Platform status:** macOS is the primary validation platform. Earlier Windows releases had install, launch and shortcut checks, but **v0.4.0 interactions still need Windows hardware re-testing**. Linux has not been tested on real hardware. This round's separate packaged Mac candidate-window checks cover system Pinyin / Shuangpin, not all third-party IMEs. A package being available does not mean every feature has been verified on that platform.
+> **Platform status:** macOS is the primary validation platform. Earlier Windows releases had install, launch and shortcut checks, but **v0.5.3 interactions still need Windows hardware re-testing**. Linux has not been tested on real hardware. This round's separate packaged Mac candidate-window checks cover system Pinyin / Shuangpin, not all third-party IMEs. A package being available does not mean every feature has been verified on that platform.
 
 ## 3. Connect an AI service
 
@@ -111,7 +111,7 @@ This v0.1.5 example shows the source and answer hierarchy. All screenshots show 
 
 1. Type in the bottom follow-up input and press `Enter` or Send. Multiline input is supported; focusing alone does not suddenly increase the window's height.
 2. You can edit a draft while the answer streams, but `Enter` does not send or queue it then. Wait for completion, or use Stop beside the input, then send explicitly.
-3. Click **Copy** below any existing answer without closing the card. **Regenerate** applies to the latest turn and does not clear your draft.
+3. Click **Copy** below any existing answer without closing the card. **Retry** applies to the latest turn and does not clear your draft.
 4. Scroll up to read earlier content without being pulled back down. Use **Back to latest** when you are ready to resume following.
 
 ![AskThis v0.1.5 follow-up conversation example](images/v0.1.5/follow-up-light.png)

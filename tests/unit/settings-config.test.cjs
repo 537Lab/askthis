@@ -659,7 +659,7 @@ test('prompt moves use the latest order and keep shortcuts on the first six slot
   move('Down').props.onClick()
   await flush()
   h.navigator.platform = 'Win32'
-  assert.equal(badge('6').props.children.join(''), '^6')
+  assert.equal(badge('6').props.children.join(''), 'Ctrl+6')
   find(render(), el => el.key === '0' && el.type === 'button').props.onClick()
   assert.equal(move('Up').props.disabled, true)
 })
