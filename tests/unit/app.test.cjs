@@ -559,3 +559,34 @@ test('shortcut conflicts keep the working registration and allow retry, and fail
   assert.equal(status().accelerator, next)
   assert.equal(status().ok, true)
 })
+
+test('ConfigTestProvider fails fast with NO_API_KEY on remote providers without a key while allowing localhost', async () => {
+  const handlers = {}, probed = []
+  const cfg = {
+    providers: [
+      { id: 'cloud', baseUrl: 'https://api.openai.com/v1', models: [{ id: 'gpt-4o-mini' }] },
+      { id: 'local', baseUrl: 'http://localhost:11434/v1', models: [{ id: 'qwen2.5:7b' }] }
+    ]
+  }
+  const { AskThisApp } = loadSource('src/main/app.ts', {
+    '@shared/i18n': {},
+    './utils/paths': { isTrustedRendererUrl: (url, page) => url === `file:///app/${page}.html` },
+    './ai/client': {
+      testProvider: async (provider, key, model) => {
+        probed.push({ id: provider.id, key, model })
+        return { ok: true }
+      }
+    },
+    electron: { ipcMain: { handle: (ch, fn) => { handlers[ch] = fn }, on() {} } }
+  })
+  const app = Object.create(AskThisApp.prototype)
+  app.store = { get: () => cfg, getApiKey: () => '' }
+  app.setupIpc()
+  const settings = { senderFrame: { url: 'file:///app/settings.html' } }
+  const cloudRes = await handlers['config:test-provider'](settings, 'cloud')
+  assert.deepEqual(JSON.parse(JSON.stringify(cloudRes)), { ok: false, message: 'NO_API_KEY' })
+  assert.equal(probed.length, 0)
+  const localRes = await handlers['config:test-provider'](settings, 'local')
+  assert.deepEqual(JSON.parse(JSON.stringify(localRes)), { ok: true })
+  assert.deepEqual(probed, [{ id: 'local', key: '', model: 'qwen2.5:7b' }])
+})

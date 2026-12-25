@@ -45,6 +45,7 @@ export interface PopupStore {
   applyDeltas(items: Array<{ channel: 'text' | 'reasoning'; delta: string }>): void
   addUserTurn(text: string): void
   appendStagedSnippet(text: string): boolean
+  setStagedError(code: string): void
   removeStagedSnippet(id: string): void
   clearStagedSnippets(): void
 }
@@ -121,6 +122,8 @@ export const usePopupStore = create<PopupStore>((set) => ({
     return accepted
   },
 
+  setStagedError: (code) => set({ stagedError: code }),
+
   removeStagedSnippet: (id) =>
     set((s) => ({
       stagedSnippets: s.stagedSnippets.filter((item) => item.id !== id),
@@ -133,7 +136,8 @@ export const usePopupStore = create<PopupStore>((set) => ({
     set((s) => ({
       turns: [...s.turns, newTurn(text)],
       completed: null,
-      status: 'waiting'
+      status: 'waiting',
+      stagedError: ''
     })),
 
   applyEvent: (event) =>

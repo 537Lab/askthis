@@ -228,7 +228,7 @@ function ProviderForm({ provider, formModel }: {
     const latest = await savedConfig()
     const current = latest?.providers.find((p) => p.id === provider.id)
     if (!latest || !current) return
-    return { endpoint: connection(current), model: targetModel(latest, current) }
+    return { endpoint: connection(current), model: targetModel(latest, current), provider: current }
   }
 
   const update = (partial: Partial<ProviderConfig> | ((provider: ProviderConfig) => Partial<ProviderConfig>)) =>
@@ -294,9 +294,21 @@ function ProviderForm({ provider, formModel }: {
         const added = res.models.filter((m) => !existing.has(m.id))
         return { models: [...p.models, ...added] }
       })
+      let autoActivated = false
+      if (res.models.length > 0 && LOCAL_PROVIDER_URL.test(provider.baseUrl)) {
+        const latestCfg = await savedConfig()
+        const curActive = latestCfg?.providers.find((p) => p.id === latestCfg.activeProviderId)
+        const activeReady = Boolean(
+          curActive && (LOCAL_PROVIDER_URL.test(curActive.baseUrl) || curActive.hasKey || curActive.keyHint)
+        )
+        if (!activeReady) {
+          await patch({ activeProviderId: provider.id, activeModelId: res.models[0].id })
+          autoActivated = true
+        }
+      }
       setModelsNote({
         ok: true,
-        text: t('providers.fetchModels.ok', { n: res.models.length }),
+        text: t(autoActivated ? 'providers.fetchModels.okActivated' : 'providers.fetchModels.ok', { n: res.models.length }),
         fetched: new Set(res.models.map((m) => m.id))
       })
     } catch (err) {

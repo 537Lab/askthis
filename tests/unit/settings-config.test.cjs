@@ -244,6 +244,31 @@ test('fetched models mark matching rows and guide testing without activating or 
   assert.equal(marked('other'), true)
 })
 
+test('local provider fetchModels auto-activates when active cloud provider has no key, and preserves configured cloud provider', async () => {
+  const { getPreset, providerFromPreset } = loadSource('src/shared/presets.ts')
+  for (const hasKey of [false, true]) {
+    const local = providerFromPreset(getPreset('ollama'))
+    const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx', {
+      fetchModels: async () => ({ ok: true, models: [{ id: 'qwen2.5:7b' }] })
+    })
+    const base = config()
+    base.providers[0].baseUrl = 'https://api.openai.com/v1'
+    base.providers[0].hasKey = hasKey
+    base.providers[0].keyHint = hasKey ? 'sk-…1234' : undefined
+    await h.store.getState().patch({ providers: [...base.providers, local] })
+    const { element } = form(h)
+    const current = () => h.store.getState().config.providers[1]
+    const render = () => h.render(element.type, { provider: current() })
+    named(render(), 'Button', el => el.props.children?.[1] === 'providers.fetchModels').props.onClick()
+    await flush()
+    const cfg = h.store.getState().config
+    assert.equal(cfg.activeProviderId, hasKey ? 'p' : local.id)
+    assert.equal(cfg.activeModelId, hasKey ? 'm' : 'qwen2.5:7b')
+    const note = find(render(), el => el.props?.className === 'form-hint at-hint--ok')
+    assert.equal(note?.props?.children, hasKey ? 'providers.fetchModels.ok' : 'providers.fetchModels.okActivated')
+  }
+})
+
 test('temperature saves zero, decimals and the default, rejecting partial or out-of-range values', async () => {
   const h = componentHarness('src/renderer/src/settings/sections/Providers.tsx')
   const { onCommit } = named(h.render(h.module.ProvidersSection), 'Field').props

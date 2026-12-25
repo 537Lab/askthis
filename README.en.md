@@ -17,9 +17,9 @@ In the default automatic mode, no selection means waiting for your input — **n
 
 Bring your own API key and choose your AI service, or run local models through Ollama / LM Studio for free. AskThis is open source, requires no account, uses no third-party relay, and includes zero telemetry. Keys live in your OS keychain. **No free cloud credits or built-in ChatGPT / Codex subscription sign-in are included.** Cloud API usage is billed separately by your provider; a web-chat subscription is not API credit.
 
-## v0.5.3 · Contextual follow-ups, multi-snippet staging & 10-preset quick switcher
+## v0.5.4 · Contextual follow-ups, multi-snippet staging & 10-preset quick switcher
 
-> This page covers **v0.5.3**. Visit [Releases](https://github.com/537Lab/askthis/releases/latest) to download packages for macOS, Windows, and Linux. [Full Changelog](CHANGELOG.md)
+> This page covers **v0.5.4**. Visit [Releases](https://github.com/537Lab/askthis/releases/latest) to download packages for macOS, Windows, and Linux. [Full Changelog](CHANGELOG.md)
 
 - **Select to ask + context-aware 3-chip follow-ups**: automatically offers 3 tailored one-click follow-up chips based on what you're looking at (vocabulary: 2 example sentences / synonym contrast / common pitfalls; code: walk line by line / edge cases / minimal example; math derivation: plug in numbers / counterexample / comparison table).
 - **`+ Grab Selection ⌥⇧A` multi-snippet staging**: click the blue button in the card footer or press `⌥⇧A` (`Alt+Shift+A` on Windows/Linux) to queue scattered prompts, conditions, or code blocks as `[Snippet 1]`, `[Snippet 2]`, and send them together in one shot.
@@ -39,7 +39,7 @@ Bring your own API key and choose your AI service, or run local models through O
 
 </details>
 
-All four screenshots are **pure-light 2× captures** of the compiled Electron renderer (captured on `v0.5.1` with isolated demo payloads and no UI redrawing; `v0.5.3` updates onboarding hints, docs, and release packaging). Header model names like `gpt-5.4-mini` are demo labels—not online model benchmarks or hardware validation on other platforms. A dark theme is also available in Settings. Historical `v0.1.5` screenshots remain archived under `docs/images/v0.1.5/`.
+All four screenshots are **pure-light 2× captures** of the compiled Electron renderer (captured on `v0.5.1` with isolated demo payloads and no UI redrawing; `v0.5.4` updates onboarding hints, docs, and release packaging). Header model names like `gpt-5.4-mini` are demo labels—not online model benchmarks or hardware validation on other platforms. A dark theme is also available in Settings. Historical `v0.1.5` screenshots remain archived under `docs/images/v0.1.5/`.
 
 ## One shortcut, two ways to ask
 
@@ -70,14 +70,14 @@ Every tool shines at a different job—pick the one that fits your daily workflo
 
 ## Download & install
 
-Open **[Releases](https://github.com/537Lab/askthis/releases/latest)**, expand **Assets**, and choose your package for `v0.5.3` — not Source code.
+Open **[Releases](https://github.com/537Lab/askthis/releases/latest)**, expand **Assets**, and choose your package for `v0.5.4` — not Source code.
 
 | Platform | Which file? | Verification scope |
 | --- | --- | --- |
-| macOS · Apple silicon | `AskThis-0.5.3-arm64.dmg` | macOS is the primary hardware-verified platform; this does not imply coverage of every chip or OS version |
-| macOS · Intel | `AskThis-0.5.3-x64.dmg` | Same scope; choose the package matching your chip |
-| Windows | `AskThis-0.5.3-setup-x64.exe` / `setup-arm64.exe` / `portable-x64.exe` | CI smoke-tested; earlier releases were hardware-checked, **v0.5.3 interactions await hardware re-verification** |
-| Linux | `AskThis-0.5.3-x64.AppImage` / `.deb` | CI smoke-tested; **not yet verified on real hardware** |
+| macOS · Apple silicon | `AskThis-0.5.4-arm64.dmg` | macOS is the primary hardware-verified platform; this does not imply coverage of every chip or OS version |
+| macOS · Intel | `AskThis-0.5.4-x64.dmg` | Same scope; choose the package matching your chip |
+| Windows | `AskThis-0.5.4-setup-x64.exe` / `setup-arm64.exe` / `portable-x64.exe` | CI smoke-tested; earlier releases were hardware-checked, **v0.5.4 interactions await hardware re-verification** |
+| Linux | `AskThis-0.5.4-x64.AppImage` / `.deb` | CI smoke-tested; **not yet verified on real hardware** |
 
 > ### First Open (unsigned open-source builds · 2 quick steps)
 >

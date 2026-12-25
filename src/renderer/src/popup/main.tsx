@@ -16,7 +16,9 @@ window.api.popup.onQueryEvent((event) => {
   else store.applyEvent(event)
 })
 window.api.popup.onAppendSnippet?.((payload) => {
-  usePopupStore.getState().appendStagedSnippet(payload.text)
+  const store = usePopupStore.getState()
+  if (payload.text.trim()) store.appendStagedSnippet(payload.text)
+  else store.setStagedError('EMPTY_SELECTION')
 })
 
 createRoot(document.getElementById('root')!).render(<App />)

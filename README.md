@@ -17,9 +17,9 @@
 
 自备 API 密钥，连接你选择的 AI 服务；也可使用 Ollama / LM Studio 本地模型。AskThis 免费开源、无需注册账号、无第三方中转、无遥测，密钥存系统钥匙串，**不提供免费云端额度，也不内置 ChatGPT / Codex 订阅登录**。云端 API 费用由服务商单独收取；网页聊天订阅不等于 API 额度。
 
-## v0.5.3 · 场景追问、多段选区拼装与十预设快切升级
+## v0.5.4 · 场景追问、多段选区拼装与十预设快切升级
 
-> 本页对应最新版本 **v0.5.3**；安装包请到 [Releases](https://github.com/537Lab/askthis/releases/latest) 页面按系统下载。[完整更新日志](CHANGELOG.md)
+> 本页对应最新版本 **v0.5.4**；安装包请到 [Releases](https://github.com/537Lab/askthis/releases/latest) 页面按系统下载。[完整更新日志](CHANGELOG.md)
 
 - **选中就问 + 场景化追问芯片**：按语境自动给出 3 个一键追问按钮（查词：造 2 个例句 / 近义词辨析 / 易错用法；代码：逐行走一遍 / 有哪些边界坑 / 给个最小示例；数学推导：代入数字算一遍 / 举个反例 / 画成对比表），不用自己重新组织话术。
 - **`+ 抓取选区 ⌥⇧A` 多段选区拼装**：点击卡片右下蓝色按钮或按 `⌥⇧A`（Windows/Linux 为 `Alt+Shift+A`），把分散在不同位置的题干、条件或代码先攒为 `[片段 1]`、`[片段 2]`，再一次性拼装发送。
@@ -70,14 +70,14 @@
 
 ## 下载与安装
 
-到 **[Releases 下载页](https://github.com/537Lab/askthis/releases/latest)**，展开 **Assets**，选择你的安装包（也可直达 `v0.5.3` 对应文件）；不需要下载 Source code。
+到 **[Releases 下载页](https://github.com/537Lab/askthis/releases/latest)**，展开 **Assets**，选择你的安装包（也可直达 `v0.5.4` 对应文件）；不需要下载 Source code。
 
 | 平台 | 选择哪个文件 | 验证范围 |
 | --- | --- | --- |
-| macOS · Apple Silicon | `AskThis-0.5.3-arm64.dmg` | macOS 是当前主要真机验证平台；不代表所有芯片与系统版本都已覆盖 |
-| macOS · Intel | `AskThis-0.5.3-x64.dmg` | 同上；请按芯片类型选包 |
-| Windows | `AskThis-0.5.3-setup-x64.exe` / `setup-arm64.exe` / `portable-x64.exe` | CI 冒烟测试通过；旧版已真机验证，**v0.5.3 新交互待真机复验** |
-| Linux | `AskThis-0.5.3-x64.AppImage` / `.deb` | CI 冒烟测试通过；**尚未真机验证** |
+| macOS · Apple Silicon | `AskThis-0.5.4-arm64.dmg` | macOS 是当前主要真机验证平台；不代表所有芯片与系统版本都已覆盖 |
+| macOS · Intel | `AskThis-0.5.4-x64.dmg` | 同上；请按芯片类型选包 |
+| Windows | `AskThis-0.5.4-setup-x64.exe` / `setup-arm64.exe` / `portable-x64.exe` | CI 冒烟测试通过；旧版已真机验证，**v0.5.4 新交互待真机复验** |
+| Linux | `AskThis-0.5.4-x64.AppImage` / `.deb` | CI 冒烟测试通过；**尚未真机验证** |
 
 > ### 首次打开（未签名开源包 · 2 步直达）
 >

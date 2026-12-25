@@ -447,3 +447,17 @@ test('6) every real BUILTIN_PROMPTS preset resolves context-appropriate follow-u
     }
   }
 })
+
+test('7) empty grab emits empty-selection feedback and clears cleanly on next submit', async () => {
+  const h = appAppendHarness({ capture: { text: '   ', source: 'none' } })
+  await h.app.appendSelectionToPopup()
+  assert.deepEqual(JSON.parse(JSON.stringify(h.sent)), [{ channel: 'popup:append-snippet', payload: { text: '', source: 'none' } }])
+
+  const ui = popupComponentHarness()
+  usePopupStore.getState().setStagedError('EMPTY_SELECTION')
+  ui.render()
+  assert.ok(ui.find((el) => el.props?.children === t('zh-CN', 'popup.emptySelection')))
+
+  usePopupStore.getState().addUserTurn('手动粘贴的问题')
+  assert.equal(usePopupStore.getState().stagedError, '')
+})

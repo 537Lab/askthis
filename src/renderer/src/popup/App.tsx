@@ -47,7 +47,9 @@ function PopupCard(): React.JSX.Element {
   const stagedError = store.stagedError ?? ''
   const stagedErrorText = stagedError === 'STAGED_LIMIT_EXCEEDED'
     ? t('popup.stagedLimitExceeded', { max: MAX_STAGED_CHARS })
-    : stagedError
+    : stagedError === 'EMPTY_SELECTION'
+      ? t('popup.emptySelection')
+      : stagedError
   const showQuickChips = !busy && hasTurns && store.status === 'done'
   const quickChips = resolveQuickFollowUpChips(store.config?.activePromptId, store.turns[0]?.q ?? store.question)
   const appendKeyHint = formatShortcutHint(store.config?.appendShortcut || DEFAULT_APPEND_SHORTCUT)

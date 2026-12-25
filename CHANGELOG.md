@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.4] - 2026-12-25
+
+### 中文
+
+- **零配置本地模型体验增强**：在设置中为本机 Ollama / LM Studio 等本地服务点击「获取模型列表」时，若当前启用的云端服务尚未配置 API Key，将自动切换启用该本地服务及首个可用模型并明确提示，降低首次上手门槛。
+- **未填密钥即时拦截与空选区明确反馈**：测试远程服务商连接时若未填写 API Key，主进程直接返回 `NO_API_KEY`（通过标准 `URL` 主机名判断本地回环，不发无效网络请求）；按 `+ 抓取选区` 未检测到选中文字时在弹窗给出明确提示（下次提问自动清除）。
+- **下载页直达便携版**：中英文官网下载区新增 Windows 便携版（`portable-x64.exe`）直链。
+
+### English
+
+- **Zero-friction local model onboarding**: Fetching models for a local provider (Ollama / LM Studio) now automatically activates it with its first returned model when the currently active cloud provider has no API key configured.
+- **Fast-fail missing API keys & empty-grab feedback**: Testing a remote provider without an API key now fails fast with `NO_API_KEY` (using canonical `URL` hostname checks for loopback providers); clicking `+ Grab Selection` with no active selection displays a clear inline hint that clears on the next submit.
+- **Direct Windows portable download**: Added a direct `portable-x64.exe` download link to both Chinese and English website download sections.
+
 ## [0.5.3] - 2026-12-25
 
 ### 中文

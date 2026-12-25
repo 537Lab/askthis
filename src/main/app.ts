@@ -288,6 +288,8 @@ export class AskThisApp {
       if (!wasSuspended && !this.popup.isVisible()) return
       if (capture.text.trim()) {
         this.popup.send(IPC.PopupAppendSnippet, { text: capture.text, source: capture.source })
+      } else {
+        this.popup.send(IPC.PopupAppendSnippet, { text: '', source: 'none' })
       }
     } finally {
       if (wasSuspended && !this.quitting && generation === this.quickLookGeneration) {
@@ -518,7 +520,19 @@ export class AskThisApp {
       if (!provider) return { ok: false, message: 'Provider not found' }
       const m = model?.trim() || provider.lastModelId || provider.models[0]?.id
       if (!m) return { ok: false, message: 'No model selected' }
-      return testProvider(provider, this.store.getApiKey(providerId), m)
+      const apiKey = this.store.getApiKey(providerId)
+      const isLocal = (() => {
+        try {
+          const host = new URL(provider.baseUrl.trim()).hostname.toLowerCase()
+          return host === 'localhost' || host === '127.0.0.1' || host === '[::1]'
+        } catch {
+          return false
+        }
+      })()
+      if (!apiKey && !isLocal) {
+        return { ok: false, message: 'NO_API_KEY' }
+      }
+      return testProvider(provider, apiKey, m)
     })
 
     ipcMain.handle(IPC.ConfigFetchModels, async (e, providerId: string) => {
