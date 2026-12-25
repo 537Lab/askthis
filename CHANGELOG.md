@@ -4,21 +4,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.2] - 2026-12-25
 
 ### 中文
 
+- 新增 `+ 抓取选区` 多段选区拼装（默认 `⌥⇧A` / `Alt+Shift+A`）、按语境自动变化的 3 个一键追问芯片、实时系统快捷键提示徽章与 `⌘K` 双列全预设快切面板说明。
 - 升级内置`去 AI 味润色`（`unslop-zh`）提示词，在 `Humanizer-zh` 基础上融合「人味儿写作（`renwei-writing`）」原则（只做减法少动、保留白描与“呢/吧/了”等手迹语气词、不强行改出对仗金句、不凭空添加时间/地点场景锚点、默做改动处事后自检），保留完整防提示注入、保真与代码/URL/公式原样输出约束；通过 `v6 → v7` 精确匹配迁移自动更新未自定义过的旧版默认文案，完整保留用户编辑与删除记录。
+- 新增 4 组面向学习与高效写作的内置提示词预设（现共 10 套开箱预设，`v3 → v6` 逐级无损追加迁移，完整保留用户自定义、排序、模板与删除记录）：`ADHD 友好阅读`（`adhd-read`）、`考场速译防踩坑`（`exam-translate`）、`逐步手算与维度追踪`（`step-trace`）以及受 `Humanizer-zh` 启发且内置防提示注入的`去 AI 味润色`（`unslop-zh`）。
 - 新增 16 条中英双语二元 Pass/Fail 提示词评测集与校准工具（`tests/eval/prompt-eval.mjs` + `tests/eval/fixtures.json`），覆盖 `unslop-zh`、`adhd-read`、`exam-translate`、`step-trace` 四组预设，支持 `--offline`（TPR/TNR 校准）与可选 `--live <baseUrl>` 联调冒烟。
-- 新增 4 组面向学习与高效写作的内置提示词预设（`v3 → v6` 逐级无损追加迁移，完整保留用户自定义、排序、模板与删除记录）：`ADHD 友好阅读`（`adhd-read`）、`考场速译防踩坑`（`exam-translate`）、`逐步手算与维度追踪`（`step-trace`）以及受 `Humanizer-zh` 启发且内置防提示注入的`去 AI 味润色`（`unslop-zh`）。
+- 发布体验与文档打磨：未配置服务商/密钥提示文案补充本机 Ollama 免费运行引导；修正中英文官网与 README 中的纯浅色实机截图描述，全面刷新 `README.en.md` 脱离旧版 `v0.1.5` 图文；新增诚实的竞品对比表（AskThis vs Bob / Easydict / PopClip / 沉浸式翻译 / Raycast）；在下载区直接置顶 macOS Gatekeeper 与 Windows SmartScreen 两步首次打开指南。
 - 安全加固：修改服务商 `baseUrl` 跨源或删除服务商时自动吊销对应已存密钥（保留延迟 keychain 初始化）；拦截格式损坏的配置导入（非数组/缺关键字段的 `providers`/`prompts`），避免误清空现有服务商与密钥。
 - 稳定性与性能修复：macOS/Windows 剪贴板模拟复制防并发覆盖（`NSPasteboard.changeCount` / Windows `GetClipboardSequenceNumber` 2 次稳定轮询与 5s 超时）；原生关闭弹窗自动中止流式请求并释放 Esc 监听；弹窗启动前同步注册 IPC 订阅防丢首条激活事件；主进程 16ms 流式增量节流与可中断重试等待；历史批量删除严格按当前可见筛选集执行；快捷键替换失败时完整保留旧有效快捷键；深层嵌套 TeX 触发 `RangeError` 时安全回退原始代码而非白屏。
 
 ### English
 
+- Added multi-snippet `+ Grab Selection` staging (`⌥⇧A` / `Alt+Shift+A` by default), 3 context-aware quick follow-up chips, live OS-formatted shortcut badges, and two-column `⌘K` quick-switcher preset descriptions.
 - Upgraded the built-in `unslop-zh` prompt by fusing `renwei-writing` principles alongside `Humanizer-zh` (minimal subtraction, preserving plain declarative voice and natural particles like `呢/吧/了`, no forced antithetical slogans, no fabricated time/scene anchors, post-edit self-check on changed lines only) while keeping full prompt-injection immunity, fact/fidelity guarantees, and code/URL/formula preservation. Added an exact-match `v6 → v7` migration so untouched defaults update cleanly while custom edits and deletions remain intact.
+- Added 4 built-in study & writing prompt presets (10 built-in presets total, via lossless additive migrations `v3 → v6`, preserving all custom edits, order, templates, and deletions): `adhd-read` (ADHD-friendly lossless reader), `exam-translate` (exam-safe translation & formula prerequisites), `step-trace` (step-by-step math & tensor shape trace), and `unslop-zh` (prompt-injection-safe bilingual de-AI-slop editor inspired by `Humanizer-zh`).
 - Added a 16-fixture binary Pass/Fail prompt evaluation harness (`tests/eval/prompt-eval.mjs` + `tests/eval/fixtures.json`) covering `unslop-zh`, `adhd-read`, `exam-translate`, and `step-trace` with `--offline` TPR/TNR calibration and optional `--live <baseUrl>` smoke evaluation.
-- Added 4 built-in study & writing prompt presets via lossless additive migrations (`v3 → v6`, preserving all custom edits, order, templates, and deletions): `adhd-read` (ADHD-friendly lossless reader), `exam-translate` (exam-safe translation & formula prerequisites), `step-trace` (step-by-step math & tensor shape trace), and `unslop-zh` (prompt-injection-safe bilingual de-AI-slop editor inspired by `Humanizer-zh`).
+- Launch polish & docs refresh: updated missing-provider/API-key errors to warmly mention local Ollama as a free option; fixed pure-light screenshot alt/caption copy across READMEs and both site locales; refreshed `README.en.md` off stale `v0.1.5` screenshots; added an objective comparison table (AskThis vs Bob / Easydict / PopClip / Immersive Translate / Raycast); promoted unsigned macOS Gatekeeper & Windows SmartScreen 2-step first-open cards directly into Download sections.
 - Security hardening: revoke stored API keys on cross-origin provider `baseUrl` edits or provider deletion while preserving deferred keychain initialization; reject malformed `providers`/`prompts` payloads during config import before they can wipe existing providers or keys.
 - Stability & performance: guarded simulated clipboard copy against concurrent writes (`NSPasteboard.changeCount` on macOS, 2-poll settle + 5s timeout via `GetClipboardSequenceNumber` on Windows); release popup stream and Esc monitor on native window close; register popup IPC listener synchronously before React mount; added 16ms main-process delta coalescing and `AbortSignal`-aware retry sleep; scoped History batch deletion strictly to visible filtered rows; preserved previous valid shortcut on registration conflict; caught `RangeError` on pathological deeply nested TeX to prevent blank-screen crashes.
 

@@ -368,9 +368,9 @@ const zh: Record<string, string> = {
   'common.error': '出错了',
 
   /* error tokens returned by the session layer */
-  'err.NO_PROVIDER': '尚未配置模型服务，请在设置中添加',
+  'err.NO_PROVIDER': '尚未配置模型服务，请打开设置填自己的 API Key，或连本机 Ollama 免费跑',
   'err.NO_MODEL': '未选择模型，请在设置中选择或获取模型',
-  'err.NO_API_KEY': '尚未配置 API 密钥，请打开设置填写',
+  'err.NO_API_KEY': '尚未配置 API 密钥，请打开设置填自己的 API Key，或连本机 Ollama 免费跑',
   'err.AUTH_FAILED': 'API 密钥无效或无访问权限，请检查密钥与服务商配置',
   'err.INSUFFICIENT_QUOTA': '当前账户额度不足或未开通计费，请检查服务商账单',
   'err.ENDPOINT_OR_MODEL_NOT_FOUND': '接口地址或模型 ID 不存在，请检查 Base URL 与模型名称',
@@ -751,9 +751,9 @@ const en: Record<string, string> = {
   'common.saved': 'Saved',
   'common.error': 'Something went wrong',
 
-  'err.NO_PROVIDER': 'No provider configured — add one in Settings',
+  'err.NO_PROVIDER': 'No provider configured — open Settings to add your API key, or connect local Ollama for free',
   'err.NO_MODEL': 'No model selected — choose or fetch one in Settings',
-  'err.NO_API_KEY': 'No API key configured — open Settings to add one',
+  'err.NO_API_KEY': 'No API key configured — open Settings to add your API key, or connect local Ollama for free',
   'err.AUTH_FAILED': 'Authentication failed (401/403) — check your API key and permissions',
   'err.INSUFFICIENT_QUOTA': 'Insufficient quota or billing inactive — check your provider account',
   'err.ENDPOINT_OR_MODEL_NOT_FOUND': 'Endpoint or model not found (404) — verify Base URL and model ID',

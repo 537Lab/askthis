@@ -13,33 +13,33 @@
 
 **[产品官网](https://537lab.github.io/askthis/) · [下载最新版本](https://github.com/537Lab/askthis/releases/latest)** · [零基础上手](docs/quick-start.zh-CN.md) · [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/537Lab/askthis/issues)
 
-![AskThis v0.5.1 查词卡片与场景化追问芯片](docs/images/v0.5.1/lookup-chips.png)
+![AskThis 纯浅色查词卡片与场景化追问芯片](docs/images/v0.5.1/lookup-chips.png)
 
 自备 API 密钥，连接你选择的 AI 服务；也可使用 Ollama / LM Studio 本地模型。AskThis 免费开源、无需注册账号、无第三方中转、无遥测，密钥存系统钥匙串，**不提供免费云端额度，也不内置 ChatGPT / Codex 订阅登录**。云端 API 费用由服务商单独收取；网页聊天订阅不等于 API 额度。
 
-## v0.5.1 · 场景追问、多段选区拼装与十预设快切升级
+## v0.5.2 · 场景追问、多段选区拼装与十预设快切升级
 
-> 本页对应最新版本 **v0.5.1**；安装包请到 [Releases](https://github.com/537Lab/askthis/releases/latest) 页面按系统下载。[完整更新日志](CHANGELOG.md)
+> 本页对应最新版本 **v0.5.2**；安装包请到 [Releases](https://github.com/537Lab/askthis/releases/latest) 页面按系统下载。[完整更新日志](CHANGELOG.md)
 
 - **选中就问 + 场景化追问芯片**：按语境自动给出 3 个一键追问按钮（查词：造 2 个例句 / 近义词辨析 / 易错用法；代码：逐行走一遍 / 有哪些边界坑 / 给个最小示例；数学推导：代入数字算一遍 / 举个反例 / 画成对比表），不用自己重新组织话术。
 - **`+ 抓取选区 ⌥⇧A` 多段选区拼装**：点击卡片右下蓝色按钮或按 `⌥⇧A`（Windows/Linux 为 `Alt+Shift+A`），把分散在不同位置的题干、条件或代码先攒为 `[片段 1]`、`[片段 2]`，再一次性拼装发送。
 - **本地离线公式排版与稳态阅读**：数学公式不依赖外部 CDN，直接在本地排版，复制完整公式保留 TeX 源码；流式生成时保持滚动位置、文本选区与代码块/表格稳定；历史搜索可定位并高亮表格、代码和公式中的匹配项。
-- **`⌘K` 全预设双列快切（10 套开箱预设）**：顶栏 `⌘K` / `Ctrl+K` 秒开双列面板切换预设、模型和推理强度（超 8 个模型自动支持搜索筛选）；内置速查、Quick Lookup (English)、翻译、解释代码、要点总结、润色改写、**ADHD 友好阅读**、**考场速译**（快速读懂英文长句/题干并提示前提）、**逐步手算**（附维度检查与速查摘要）、**去 AI 味润色**（把文字改得更自然、减少模板腔），选完可立即重答本轮，也支持在设置中调整顺序。
+- **`⌘K` 全预设双列快切（10 套开箱预设）**：顶栏 `⌘K` / `Ctrl+K` 秒开双列面板切换预设、模型和推理强度（超 8 个模型自动支持搜索筛选）；内置速查、Quick Lookup (English)、翻译、解释代码、要点总结、润色改写、**ADHD 友好阅读**、**考场速译**（快速读懂英文长句/题干并提示前提）、**逐步手算**（附维度检查与速查摘要）、**去 AI 味润色**（融合保真去味与人味儿写作，减少模板腔），选完可立即重答本轮，也支持在设置中调整顺序。
 - **卡片钉住对照与全键盘流**：`⌘P` / `Ctrl+P` 固定卡片对照写稿；`⌘1`–`⌘6` 秒切前 6 个提示词预设；`⌘⌥C` / `Ctrl+Alt+C` 一键复制整段问答；代码块带语言标识与一键复制；`⌘=` / `⌘-` / `⌘0` 缩放字号（12–18 px）、`⌘R` 重生成、`⌘⇧C` 复制最新回答、`⌘,` 打开设置；历史页支持「在卡片中继续」恢复多轮上下文。
-- **历史批量管理、错误诊断与跨平台打磨**：`⌘F` / `Ctrl+F` 实时搜索并批量导出 Markdown 笔记；每个服务商独立记住上次所选模型，失败重试保留上次有效回答，流式回答展示真实 `tok` 用量；关于页支持零后台遥测的按需版本检查；Linux 优先读取主选区（Wayland 支持 `wl-paste --primary`，X11 优先 `xclip`/`xsel`）。
+- **历史批量管理、错误诊断与跨平台打磨**：`⌘F` / `Ctrl+F` 实时搜索并批量导出 Markdown 笔记；每个服务商独立记住上次所选模型，失败重试保留上次有效回答，流式回答展示真实 `tok` 用量；未配置密钥时温馨提示可填 API Key 或连接本机 Ollama 免费运行；关于页支持零后台遥测的按需版本检查；Linux 优先读取主选区（Wayland 支持 `wl-paste --primary`，X11 优先 `xclip`/`xsel`）。
 
 <details>
-<summary>查看多段拼装公式、`⌘K` 快切与代码解释实机图（v0.5.1 编译态演示）</summary>
+<summary>查看纯浅色实机图：多段拼装公式、`⌘K` 快切与代码解释（编译态演示）</summary>
 
-![AskThis v0.5.1 逐步手算、本地离线公式与多段选区拼装](docs/images/v0.5.1/staged-math.png)
+![AskThis 纯浅色逐步手算、本地离线公式与多段选区拼装](docs/images/v0.5.1/staged-math.png)
 
-![AskThis v0.5.1 顶栏 ⌘K 全预设双列快切面板](docs/images/v0.5.1/quick-switcher.png)
+![AskThis 纯浅色顶栏 ⌘K 全预设双列快切面板](docs/images/v0.5.1/quick-switcher.png)
 
-![AskThis v0.5.1 深色主题代码解释与代码专属追问芯片](docs/images/v0.5.1/dark-code.png)
+![AskThis 纯浅色主题代码解释与代码专属追问芯片](docs/images/v0.5.1/dark-code.png)
 
 </details>
 
-以上 4 张截图为 **v0.5.1 编译态渲染进程** 2× 实机图，使用隔离演示数据生成，未重绘、裁剪或改色界面；标题栏 `gpt-5.4-mini` 为演示标签，不代表线上模型性能或其他平台真机验收。历史 `v0.1.5` 打包版截图仍保留在 `docs/images/v0.1.5/` 供归档追溯。
+以上 4 张截图均为 **纯浅色主题编译态渲染进程** 2× 实机图（沿用自 `v0.5.1` 界面采样，使用隔离演示数据生成，未重绘、裁剪或改色界面）；标题栏 `gpt-5.4-mini` 为演示标签，不代表线上模型性能或其他平台真机验收。应用内也可切换深色主题。历史 `v0.1.5` 打包版截图仍保留在 `docs/images/v0.1.5/` 供归档追溯。
 
 ## 一个快捷键，两种用法
 
@@ -52,22 +52,48 @@
 
 > **能力边界：** AskThis 处理文字，不含截图识字 / OCR。图片、扫描件或无法选中文字的界面，需要先自行提取文字，再粘贴提问。文字捕获取决于目标应用及系统权限，并非每个应用都能直接读取。
 
+## 与同类工具的坦诚对比
+
+不同工具擅长的场景不同，按你的高频需求选择即可：
+
+| 对比项 | **AskThis** | Bob | Easydict | PopClip | 沉浸式翻译 | Raycast |
+| --- | --- | --- | --- | --- | --- | --- |
+| **系统支持** | **Mac / Win / Linux** | macOS | macOS | macOS | 浏览器扩展（主力） | macOS（Win 拓展中） |
+| **开源与付费** | **开源（MITNC-1.0）· 免费 BYOK + 本地 Ollama，无订阅无遥测** | 闭源付费（App Store） | 开源免费 · 支持 BYOK / 内置免费接口 | 闭源买断 | 免费增值订阅 · 支持 BYOK | 免费增值（AI 需订阅或扩展 BYOK） |
+| **无选区也能直接问** | **支持**（空白卡片直输，绝不静默提交旧剪贴板） | 需手动输入窗 | 需手动输入窗 | 依赖选中文本 | 面向当前网页/文档 | 支持全局启动器提问 |
+| **跨处多段拼装** | **`+ 抓取选区` 暂存多段一次发** | 无原生多段拼装 | 无原生多段拼装 | 单次选区触发 | 不适用 | 需手动复制拼接 |
+| **场景化一键追问** | **内置 3 个语境追问芯片** | 以单次翻译/问答为主 | 以单次翻译/词典为主 | 依赖第三方扩展 | 以双语对照为主 | 需手写或配置指令 |
+| **离线 LaTeX 公式** | **本地渲染，复制保留 TeX 源码** | 非核心场景 | 非核心场景 | 非核心场景 | 非核心场景 | 依赖扩展渲染 |
+| **OCR / 整页翻译** | 暂不含 OCR / 整页翻译 | 擅长 OCR 与划词翻译 | 擅长 OCR 与多引擎词典 | 依赖扩展生态 | 擅长整页网页与 PDF 双语 | 非主打 |
+
+> 想做整页双语网页/PDF 翻译或截图 OCR，Bob、Easydict、沉浸式翻译非常优秀；如果你需要**跨平台桌面速查、把分散公式/代码攒在一起问、离线看 LaTeX，而且零订阅无遥测**，AskThis 正好补上这个空位。
+
 ## 下载与安装
 
-到 **[Releases 下载页](https://github.com/537Lab/askthis/releases/latest)**，展开 **Assets**，选择你的安装包；不需要下载 Source code。
+到 **[Releases 下载页](https://github.com/537Lab/askthis/releases/latest)**，展开 **Assets**，选择你的安装包（也可直达 `v0.5.2` 对应文件）；不需要下载 Source code。
 
 | 平台 | 选择哪个文件 | 验证范围 |
 | --- | --- | --- |
-| macOS · Apple Silicon | 名称含 `arm64` 的 `.dmg` | macOS 是当前主要验证平台；不代表所有芯片与系统版本都已覆盖 |
-| macOS · Intel | 名称含 `x64` 的 `.dmg` | 同上；请按芯片类型选包 |
-| Windows | `setup` 安装版 / `portable` 便携版 `.exe` | 旧版已真机验证安装、启动与快捷键；**v0.5.1 新交互待真机复验** |
-| Linux | `.AppImage` / `.deb` | 提供构建；**尚未真机验证** |
+| macOS · Apple Silicon | `AskThis-0.5.2-arm64.dmg` | macOS 是当前主要真机验证平台；不代表所有芯片与系统版本都已覆盖 |
+| macOS · Intel | `AskThis-0.5.2-x64.dmg` | 同上；请按芯片类型选包 |
+| Windows | `AskThis-0.5.2-setup-x64.exe` / `setup-arm64.exe` / `portable-x64.exe` | CI 冒烟测试通过；旧版已真机验证，**v0.5.2 新交互待真机复验** |
+| Linux | `AskThis-0.5.2-x64.AppImage` / `.deb` | CI 冒烟测试通过；**尚未真机验证** |
 
-### 首次打开
-
-- **macOS**：打开 `.dmg`，把 AskThis 拖到「应用程序」，再从那里启动。发行版没有 Apple Developer ID 签名与公证；系统可能拦截。请先确认来自本仓库，再按系统的「打开」/「仍要打开」提示操作。详细步骤见[新手教程](docs/quick-start.zh-CN.md#2-下载安装)。
-- **Windows**：运行安装包；若出现 SmartScreen 提示，请先确认来源，再选择「更多信息 → 仍要运行」。
-- **macOS 权限**：读取选区需要「辅助功能」权限。安装新版本后可能需要重新授权；若只切换开关无效，请移除旧条目、重新添加 `/Applications/AskThis.app`，开启权限后重启 AskThis。钥匙串也可能要求你重新确认访问。
+> ### 首次打开（未签名开源包 · 2 步直达）
+>
+> 当前发行版尚未购买 Apple Developer ID / Windows EV 代码签名证书，首次启动会触发系统安全提示。请先确认下载来自 `537Lab/askthis` 官方 Releases，再按对应系统完成以下 2 步（**无需关闭系统安全保护**）：
+>
+> - **macOS（Gatekeeper）**
+>   1. 打开 `.dmg` 将 AskThis 拖入「应用程序」，双击尝试打开一次。
+>   2. 打开 **系统设置 → 隐私与安全性 → 仍要打开**；若仍无法打开，可在终端运行：
+>      ```bash
+>      xattr -dr com.apple.quarantine /Applications/AskThis.app
+>      ```
+> - **Windows（SmartScreen）**
+>   1. 运行下载的安装包（`setup`）或便携版（`portable`）。
+>   2. 若弹出「Windows 已保护你的电脑」，点击 **更多信息 → 仍要运行**。
+>
+> **macOS 权限提醒**：读取选区需要「辅助功能」权限。升级新版本后如失效，请移除旧条目、重新添加 `/Applications/AskThis.app`，开启后重启 AskThis。钥匙串也可能要求再次确认访问。
 
 ## 第一次使用
 
@@ -164,5 +190,4 @@ src/
 
 - [中文新手教程](docs/quick-start.zh-CN.md) · [English documentation](README.en.md) · [English quick start](docs/quick-start.md)
 - 欢迎提交 [Issue](https://github.com/537Lab/askthis/issues) 或 [PR](CONTRIBUTING.md)。尤其欢迎 Windows / Linux 真机报告：请附系统版本、应用版本、内容获取方式与复现步骤。
-- [v0.1.5 双语 Release 说明](docs/releases/v0.1.5.md) · [发布范围与核验记录](docs/releases/verification-v0.1.5.json)
-- [更新日志](CHANGELOG.md) · [MITNC-1.0 许可证](LICENSE)
+- [GitHub Releases](https://github.com/537Lab/askthis/releases) · [更新日志](CHANGELOG.md) · [MITNC-1.0 许可证](LICENSE)

@@ -2,7 +2,7 @@
 
 ## 中文说明
 
-这是 AskThis v0.5.1 的中英文静态产品官网：默认中文，英文入口在 `en/index.html`。部署地址为 `https://537lab.github.io/askthis/`，仅需把本目录作为 GitHub Pages 部署产物，不需要服务器、API 密钥或安装依赖。
+这是 AskThis v0.5.2 的中英文静态产品官网：默认中文，英文入口在 `en/index.html`。部署地址为 `https://537lab.github.io/askthis/`，仅需把本目录作为 GitHub Pages 部署产物，不需要服务器、API 密钥或安装依赖。
 
 - **修改内容：** 中文 `index.html`、英文 `en/index.html`；两种语言的版本号、下载链接和限制说明要一起更新。
 - **修改外观：** `assets/site.css`；交互在 `assets/site.js`。没有 JavaScript 时，正文、下载、常见问题仍可使用。
@@ -17,7 +17,7 @@
 
 ## English
 
-A deployable, bilingual static website for **AskThis v0.5.1**. Chinese is the default; English has its own crawlable page.
+A deployable, bilingual static website for **AskThis v0.5.2**. Chinese is the default; English has its own crawlable page.
 
 ## Deploy
 
