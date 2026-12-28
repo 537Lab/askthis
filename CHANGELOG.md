@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-28
+
+### 中文
+
+- **粘贴图片与 macOS 原生框选截图问 AI**：输入框直接 `⌘V` / `Ctrl+V` 粘贴剪贴板图片，或点击截图按钮 / 按 `⌘⇧S`（macOS）调用系统原生交互框选截图提问（公式、图表、扫描件 PDF），支持连续追问；历史记录仅存 `[图片附件]` 占位标记，不存大体积 base64。
+- **首次 60 秒即用体验**：保存云端 API 密钥后若当前服务未就绪，自动激活该服务与模型；设置页接入 3 步极简上手引导（第 3 步提供可练手例句）；默认预设随系统语言自动匹配；macOS 新装默认主快捷键改用无系统冲突的 `⌃⇧D`；明确区分无选中文本与 macOS 自动化/辅助功能权限受限。
+- **追问说到做到 & 长回答不截断**：多轮追问自动解除首轮格式限制，追问芯片真正生效；收紧代码识别规则，避免含 `let`/`class` 的普通英文误判为代码；流式超时升级为空闲超时，默认输出上限升至 `4096` tokens；默认速查预设支持标准 LaTeX 公式本地渲染。
+- **聚焦保护与界面减法**：选区未变且已有回答时再按主快捷键聚焦已有卡片；`⌘⌥C` / `Ctrl+Alt+C` 单轮与多轮均可复制完整 Markdown；固定按钮仅在开启「失焦隐藏」时显示；常驻 5 套高频预设（其余收入预设库），卡片推理档位精简为「快 / 标准 / 深入」，高级参数折叠收纳。
+
+### English
+
+- **Image paste & macOS box-screenshot Vision Q&A**: paste clipboard images (`⌘V` / `Ctrl+V`) or capture any screen region (`⌘⇧S` on macOS) to ask multi-turn questions about paper equations, charts, and scanned PDFs via vision-capable models; `history.json` stores lightweight `[image]` placeholders rather than base64 blobs.
+- **60-second first-run onboarding**: saving a cloud API key auto-activates that provider when no active service is ready; wired a 3-step quick-start guide with a live practice sentence; default prompt matches OS locale; fresh macOS installs default to conflict-free `⌃⇧D`; clearly distinguishes empty selections from missing macOS Accessibility/Automation permissions.
+- **Honest follow-ups & uninterrupted long answers**: follow-up turns lift first-turn format restrictions so contextual chips obey user requests; tightened code heuristics stop normal prose containing `let`/`class` from triggering code chips; streaming timeout resets on every chunk and default `maxTokens` rises to `4096`; lookup prompts enable local LaTeX rendering.
+- **Focus safeguard & cleaner UI**: pressing the primary shortcut on an unchanged answered selection focuses the open card; `⌘⌥C` / `Ctrl+Alt+C` copies Markdown for both single- and multi-turn cards; pin button shows only when hide-on-blur is enabled; 5 core presets stay resident with the rest in the library; simplified depth labels and folded advanced settings.
+
 ## [0.5.4] - 2026-12-25
 
 ### 中文

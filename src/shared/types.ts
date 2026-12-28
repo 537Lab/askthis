@@ -140,19 +140,39 @@ export type PublicConfig = Omit<AppConfig, 'providers'> & {
 
 /* ============================== Chat ============================== */
 
+export type ImageMime = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'
+
+/** An image kept in memory for the live conversation. Never written to disk. */
+export interface ImageAttachment {
+  mime: ImageMime
+  /** Base64 payload without the `data:` prefix. */
+  data: string
+}
+
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant'
   content: string
+  /** Images sent with a user message, mapped to each provider's multimodal format. */
+  images?: ImageAttachment[]
 }
 
 /* ============================== IPC payloads ============================== */
 
 export type CaptureSource = 'selection' | 'clipboard' | 'none'
 
+/** Why the selection could not be read, as opposed to nothing being selected. */
+export type CaptureIssue = 'accessibility' | 'automation' | 'timeout' | 'failed'
+
 export interface AppendSnippetPayload {
   text: string
   source: CaptureSource
+  issue?: CaptureIssue
 }
+
+/** Result of an interactive screenshot. Cancelling sends nothing at all. */
+export type ScreenshotPayload =
+  | { image: ImageAttachment }
+  | { error: 'SCREENSHOT_PERMISSION' | 'SCREENSHOT_FAILED' }
 
 export interface SessionOverrides {
   providerId?: string
@@ -171,9 +191,11 @@ export interface ActivatePayload {
   resumeDraft?: boolean
   /** macOS: Accessibility permission is missing — show the grant UI. */
   needsPermission?: boolean
+  /** Reading the selection failed; the card explains the fix instead of staying blank. */
+  captureIssue?: CaptureIssue
   /** The captured text was truncated to the input limit. */
   truncated?: boolean
-  /** Active prompt id at the time of activation. */
+  /** Preset of a conversation reopened from History. It never changes the global default. */
   promptId?: string
   /** Restored multi-turn history conversation when reopened from History. */
   restoredTurns?: HistoryTurn[]

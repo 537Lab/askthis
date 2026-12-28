@@ -163,41 +163,47 @@ export function GeneralSection(): React.JSX.Element {
         <Row label={t('general.hideOnBlur')} desc={t('general.hideOnBlur.desc')}>
           <Switch label={t('general.hideOnBlur')} checked={config.hideOnBlur} onChange={() => void patch((latest) => ({ hideOnBlur: !latest.hideOnBlur }))} />
         </Row>
-        <Row label={t('general.windowWidth')} htmlFor="window-width">
-          <NumberField
-            id="window-width"
-            value={config.windowWidth}
-            min={320}
-            max={720}
-            suffix={t('general.pixels')}
-            onCommit={(v) => patch({ windowWidth: v })}
-          />
-        </Row>
-        <Row label={t('general.maxWindowHeight')} htmlFor="max-window-height">
-          <NumberField
-            id="max-window-height"
-            value={config.maxWindowHeight}
-            min={200}
-            max={900}
-            suffix={t('general.pixels')}
-            onCommit={(v) => patch({ maxWindowHeight: v })}
-          />
-        </Row>
+        <details className="form-advanced">
+          <summary className="form-advanced__summary">{t('models.options')}</summary>
+          <Row label={t('general.windowWidth')} htmlFor="window-width">
+            <NumberField
+              id="window-width"
+              value={config.windowWidth}
+              min={320}
+              max={720}
+              suffix={t('general.pixels')}
+              onCommit={(v) => patch({ windowWidth: v })}
+            />
+          </Row>
+          <Row label={t('general.maxWindowHeight')} htmlFor="max-window-height">
+            <NumberField
+              id="max-window-height"
+              value={config.maxWindowHeight}
+              min={200}
+              max={900}
+              suffix={t('general.pixels')}
+              onCommit={(v) => patch({ maxWindowHeight: v })}
+            />
+          </Row>
+        </details>
       </Section>
 
       <Section title={t('general.history')}>
         <Row label={t('general.history.enabled')}>
           <Switch label={t('general.history.enabled')} checked={config.historyEnabled} onChange={() => void patch((latest) => ({ historyEnabled: !latest.historyEnabled }))} />
         </Row>
-        <Row label={t('general.history.limit')} htmlFor="history-limit">
-          <NumberField
-            id="history-limit"
-            value={config.historyLimit}
-            min={0}
-            max={500}
-            onCommit={(v) => patch({ historyLimit: v })}
-          />
-        </Row>
+        <details className="form-advanced">
+          <summary className="form-advanced__summary">{t('general.history.limit')}</summary>
+          <Row label={t('general.history.limit')} htmlFor="history-limit">
+            <NumberField
+              id="history-limit"
+              value={config.historyLimit}
+              min={0}
+              max={500}
+              onCommit={(v) => patch({ historyLimit: v })}
+            />
+          </Row>
+        </details>
         <Row label={t('general.history.clear')}>
           <ConfirmButton
             label={clearStatus === 'cleared' ? t('general.history.cleared') : t('common.delete')}

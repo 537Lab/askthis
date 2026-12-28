@@ -4,9 +4,11 @@ import type {
   AppendSnippetPayload,
   FetchModelsResult,
   HistoryEntry,
+  ImageAttachment,
   PlatformInfo,
   PublicConfig,
   QueryEvent,
+  ScreenshotPayload,
   SessionOverrides,
   TestResult,
   UpdateCheckResult
@@ -19,6 +21,9 @@ export interface ShortcutStatus {
   appendOk?: boolean
 }
 
+/** macOS privacy panes the card can open for a one-step fix. */
+export type PrivacyPane = 'automation' | 'screen-recording'
+
 /** The API surface exposed to the popup window (quick-look card). */
 export interface PopupApi {
   config: {
@@ -28,8 +33,8 @@ export interface PopupApi {
   popup: {
     onActivate(cb: (payload: ActivatePayload) => void): () => void
     onQueryEvent(cb: (event: QueryEvent) => void): () => void
-    send(text: string): void
-    followUp(text: string): void
+    send(text: string, images?: ImageAttachment[]): void
+    followUp(text: string, images?: ImageAttachment[]): void
     regenerate(): void
     stop(): void
     copy(text: string): Promise<void>
@@ -38,6 +43,9 @@ export interface PopupApi {
     setPinned(pinned: boolean): void
     appendSelection(): void
     onAppendSnippet(cb: (payload: AppendSnippetPayload) => void): () => void
+    /** macOS only: hide the card, select an area, and attach the result. */
+    takeScreenshot(): void
+    onScreenshot(cb: (payload: ScreenshotPayload) => void): () => void
     quickSwitch(patch: SessionOverrides & { popupFontSize?: number; requery?: boolean }): Promise<PublicConfig>
   }
   app: {
@@ -48,6 +56,7 @@ export interface PopupApi {
     accessibilityStatus(): Promise<AccessibilityStatus>
     promptAccessibility(): void
     openAccessibilitySettings(): void
+    openPrivacySettings(pane: PrivacyPane): void
   }
 }
 

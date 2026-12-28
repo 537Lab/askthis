@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ModelInfo, ProviderConfig, ProviderKind, ProviderPreset, PublicConfig, PublicProvider, ReasoningStyle } from '@shared/types'
+import type { AccessibilityStatus, ModelInfo, ProviderConfig, ProviderKind, ProviderPreset, PublicConfig, PublicProvider, ReasoningStyle } from '@shared/types'
 import { localizeError } from '@shared/i18n'
 import { LOCAL_PROVIDER_URL, PROVIDER_PRESETS, providerFromPreset } from '@shared/presets'
+import { formatShortcutHint } from '../../popup/staged'
 import { useT, Section, Row, Button, ConfirmButton, Field, NumberField, Switch, IconButton, Spinner } from '../../shared/ui'
 import { TrashIcon, RefreshIcon, ExternalIcon, EyeIcon, EyeOffIcon, SearchIcon } from '../../shared/icons'
 import { useSettingsStore } from '../store'
+
+const ONBOARDING_DISMISSED_KEY = 'askthis.onboarding.dismissed'
 
 /* ============================== main section ============================== */
 
@@ -16,13 +19,93 @@ export function ProvidersSection(): React.JSX.Element {
     config.activeProviderId || config.providers[0]?.id || ''
   )
   const [adding, setAdding] = useState(false)
+  const [accStatus, setAccStatus] = useState<AccessibilityStatus | null>(null)
+  const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(() => {
+    try {
+      return typeof localStorage !== 'undefined' && localStorage.getItem(ONBOARDING_DISMISSED_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
   const formModel = useRef<string | undefined>(undefined)
 
   const editing = config.providers.find((p) => p.id === editingId) ?? config.providers[0]
   const activeProvider = config.providers.find((p) => p.id === config.activeProviderId)
+  const hasUsableProvider = config.providers.some(
+    (p) => p.hasKey || LOCAL_PROVIDER_URL.test(p.baseUrl)
+  )
+  const isMac = typeof navigator !== 'undefined' && (navigator.platform ?? '').toLowerCase().includes('mac')
+
+  useEffect(() => {
+    if (!isMac || onboardingDismissed) return
+    const refresh = (): void => {
+      void window.api?.app?.accessibilityStatus?.().then(setAccStatus).catch(() => {})
+    }
+    refresh()
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [isMac, onboardingDismissed])
+
+  const dismissOnboarding = (): void => {
+    setOnboardingDismissed(true)
+    try {
+      localStorage.setItem(ONBOARDING_DISMISSED_KEY, '1')
+    } catch {
+      // ignore storage errors in restricted environments
+    }
+  }
 
   return (
     <>
+      {!onboardingDismissed ? (
+        <Section title={t('onboarding.title')}>
+          <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, opacity: hasUsableProvider ? 0.65 : 1 }}>
+              <span className="at-badge">{hasUsableProvider ? '✓' : '1'}</span>
+              <span>{t('onboarding.step1')}</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, opacity: activeProvider && (activeProvider.hasKey || LOCAL_PROVIDER_URL.test(activeProvider.baseUrl)) ? 0.65 : 1 }}>
+              <span className="at-badge">{activeProvider && (activeProvider.hasKey || LOCAL_PROVIDER_URL.test(activeProvider.baseUrl)) ? '✓' : '2'}</span>
+              <span>{t('onboarding.step2')}</span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="at-badge">3</span>
+                <span>{t('onboarding.step3', { keys: formatShortcutHint(config.shortcut, isMac) })}</span>
+              </div>
+              <div
+                style={{
+                  marginLeft: 26,
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  background: 'var(--bg-subtle, rgba(127,127,127,0.08))',
+                  fontSize: 13,
+                  userSelect: 'text',
+                  cursor: 'text'
+                }}
+              >
+                {t('onboarding.practice')}
+              </div>
+              <div className="at-hint" style={{ marginLeft: 26 }}>
+                {t('onboarding.success')}
+              </div>
+            </div>
+            {isMac && accStatus && !accStatus.trusted && config.selectionMode === 'auto' ? (
+              <div className="banner" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <span>{t('onboarding.permission')}</span>
+                <Button size="sm" onClick={() => window.api.app.promptAccessibility()}>
+                  {t('accessibility.open')}
+                </Button>
+              </div>
+            ) : null}
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <Button size="sm" onClick={dismissOnboarding}>
+                {t('onboarding.done')}
+              </Button>
+            </div>
+          </div>
+        </Section>
+      ) : null}
       {!config.security.encryptionAvailable ? (
         <div className="banner" style={{ background: 'var(--danger-soft)', color: 'var(--danger)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, justifyContent: 'space-between' }}>
@@ -242,7 +325,17 @@ function ProviderForm({ provider, formModel }: {
     const k = keyInput.trim()
     if (!k) return
     try {
-      await patch({ secrets: { [provider.id]: k } })
+      const latestCfg = await savedConfig()
+      const curActive = latestCfg?.providers.find((p) => p.id === latestCfg.activeProviderId)
+      const activeReady = Boolean(
+        curActive && (LOCAL_PROVIDER_URL.test(curActive.baseUrl) || curActive.hasKey || curActive.keyHint)
+      )
+      const nextPatch: Record<string, unknown> = { secrets: { [provider.id]: k } }
+      if (!activeReady) {
+        nextPatch.activeProviderId = provider.id
+        nextPatch.activeModelId = model ?? provider.lastModelId ?? provider.models[0]?.id ?? ''
+      }
+      await patch(nextPatch)
     } catch {
       return // The settings banner reports the failure. Keep the draft for retry.
     }

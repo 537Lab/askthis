@@ -4,7 +4,7 @@
 
 ## 1. What is this?
 
-AskThis puts AI in a small card you can open whenever you need it. The default shortcut is **macOS `⌥⇧D` (Option + Shift + D) / Windows and Linux `Alt+Shift+D`**.
+AskThis puts AI in a small card you can open whenever you need it. The default shortcut is **macOS `⌃⇧D` (Control + Shift + D, fresh install) / Windows and Linux `Alt+Shift+D`**.
 
 - **Have text to look up?** Select a term, passage or code → shortcut → read the explanation or translation.
 - **Have a question?** Select nothing → shortcut → type → press `Enter` to send.
@@ -51,7 +51,7 @@ This removes the download quarantine flag from the specified AskThis app. It is 
 
 Download the appropriate `.AppImage` or `.deb`. Linux builds have not been tested on real hardware. X11 tries primary selection (`xclip` / `xsel`) before falling back to `xdotool`; Wayland uses `wl-paste` for primary selection when available, otherwise use manual input / paste. Global shortcut support depends on the desktop environment.
 
-> **Platform status:** macOS is the primary validation platform. Earlier Windows releases had install, launch and shortcut checks, but **v0.5.4 interactions still need Windows hardware re-testing**. Linux has not been tested on real hardware. This round's separate packaged Mac candidate-window checks cover system Pinyin / Shuangpin, not all third-party IMEs. A package being available does not mean every feature has been verified on that platform.
+> **Platform status:** macOS is the primary validation platform. Earlier Windows releases had install, launch and shortcut checks, but **v0.6.0 interactions still need Windows hardware re-testing**. Linux has not been tested on real hardware. This round's separate packaged Mac candidate-window checks cover system Pinyin / Shuangpin, not all third-party IMEs. A package being available does not mean every feature has been verified on that platform.
 
 ## 3. Connect an AI service
 
@@ -81,7 +81,7 @@ Use your own service configuration and a model your account can access. Do not c
 ## 4. First question: try typing
 
 1. Clear the text selection in your current app — for example, click a normal blank area.
-2. Press **`⌥⇧D` / `Alt+Shift+D`**.
+2. Press **`⌃⇧D` (macOS fresh install) / `Alt+Shift+D`**.
 3. When the empty card appears, type **“Explain recursion in one sentence.”**
 4. Press **`Enter`** or Send to submit and read the streamed answer. Use `Shift+Enter` for a new line.
 5. Press **`Esc`** to close. With an IME, confirming a composition candidate does not send the question; `Esc` during composition handles the input method first.

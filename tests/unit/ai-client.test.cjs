@@ -4,7 +4,7 @@ const { loadSource } = require('./load-source.cjs')
 
 function client(fetch, globals = {}) {
   const api = loadSource('src/main/ai/client.ts', { electron: { net: { fetch } } }, globals,
-    ['requestStream', 'postJson', 'openaiUrl', 'anthropicUrl', 'maxTokensField', 'combineSignals', 'readSSE'])
+    ['requestStream', 'postJson', 'openaiUrl', 'anthropicUrl', 'maxTokensField', 'totalTimeout', 'readSSE'])
   return {
     ...api,
     testProvider: ({ provider, model, timeoutSec }) => api.testProvider(provider, undefined, model, timeoutSec),
@@ -214,8 +214,8 @@ for (const method of ['requestStream', 'postJson']) {
 }
 
 test('fractional timeout seconds are converted to integer milliseconds', () => {
-  const { combineSignals } = client(async () => {})
-  assert.doesNotThrow(() => combineSignals(undefined, 5.0001))
+  const { totalTimeout } = client(async () => {})
+  assert.doesNotThrow(() => totalTimeout(5.0001))
 })
 
 test('stream network errors retain the local provider context', async () => {

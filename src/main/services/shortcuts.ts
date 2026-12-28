@@ -50,7 +50,7 @@ export function unregisterAll(): void {
   currentAppend = null
 }
 
-/** Register the optional append-selection hotkey independently of the primary shortcut. */
+/** Register the append-selection hotkey while the card is visible, independently of the primary shortcut. */
 export function registerAppendShortcut(accelerator: string, handler: () => void): boolean {
   if (!accelerator || current?.accelerator === accelerator) return false
   if (currentAppend?.accelerator === accelerator) {
@@ -66,6 +66,22 @@ export function registerAppendShortcut(accelerator: string, handler: () => void)
   if (currentAppend) globalShortcut.unregister(currentAppend.accelerator)
   currentAppend = registration
   return true
+}
+
+/**
+ * The append hotkey is held only while the card is visible, so settings check
+ * availability by claiming the combo for an instant.
+ */
+export function canRegisterAppendShortcut(accelerator: string): boolean {
+  if (currentAppend?.accelerator === accelerator) return true
+  if (!accelerator || current?.accelerator === accelerator) return false
+  try {
+    if (!globalShortcut.register(accelerator, () => {})) return false
+    globalShortcut.unregister(accelerator)
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function unregisterAppendShortcut(): void {

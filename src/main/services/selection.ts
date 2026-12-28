@@ -1,7 +1,7 @@
 import { clipboard, ClipboardItem } from 'electron'
 import { execFile, type ExecFileException } from 'node:child_process'
 import { promisify } from 'node:util'
-import type { CaptureSource, SelectionMode } from '@shared/types'
+import type { CaptureIssue, CaptureSource, SelectionMode } from '@shared/types'
 import { sleep } from '../utils/fs'
 
 const pExecFile = promisify(execFile)
@@ -9,6 +9,8 @@ const pExecFile = promisify(execFile)
 export interface CaptureResult {
   text: string
   source: CaptureSource
+  /** Set only when the selection could not be read. Nothing selected is not an issue. */
+  issue?: CaptureIssue
 }
 
 export async function captureText(mode: SelectionMode, clipboardFallback = false): Promise<CaptureResult> {
@@ -20,25 +22,39 @@ export async function captureText(mode: SelectionMode, clipboardFallback = false
   }
 
   // auto: selected text first; clipboard only when the user allows the fallback
-  const selected = await readSelectedText()
+  let selected: string | null
+  try {
+    selected = await readSelectedText()
+  } catch (err) {
+    // An unverified copy must also suppress the clipboard fallback.
+    console.warn('[selection] read failed:', err)
+    return { text: '', source: 'none', issue: captureIssue(err) }
+  }
   if (selected) return { text: selected, source: 'selection' }
-  if (selected === undefined || !clipboardFallback) return { text: '', source: 'none' }
+  if (!clipboardFallback) return { text: '', source: 'none' }
   const t = (await clipboard.readText().catch(() => '')).trim()
   return t ? { text: t, source: 'clipboard' } : { text: '', source: 'none' }
 }
 
+/** Tell a missing macOS permission apart from a slow or otherwise failed read. */
+function captureIssue(err: unknown): CaptureIssue {
+  const { killed, stderr, message } = err as Partial<ExecFileException>
+  const detail = `${stderr ?? ''} ${message ?? ''}`
+  // -1743: Automation denied. 1002 / -25211 / -1719: keystrokes or assistive access denied.
+  if (/-1743\b|not authori[sz]ed to send apple events/i.test(detail)) return 'automation'
+  if (/\(1002\)|-25211\b|-1719\b|not allowed to send keystrokes|assistive access/i.test(detail)) return 'accessibility'
+  // An unanswered Automation prompt also blocks System Events until the time limit.
+  if (killed || /-1712\b/.test(detail)) return 'timeout'
+  return 'failed'
+}
+
 /* ============================== selection readers ============================== */
 
-// null means no selection. An unverified copy must also suppress clipboard fallback.
-async function readSelectedText(): Promise<string | null | undefined> {
-  try {
-    if (process.platform === 'darwin') return await readSelectedMac()
-    if (process.platform === 'win32') return await readSelectedWindows()
-    return await readSelectedLinux()
-  } catch (err) {
-    console.warn('[selection] read failed:', err)
-    return undefined
-  }
+/** null means nothing is selected; any failure throws. */
+async function readSelectedText(): Promise<string | null> {
+  if (process.platform === 'darwin') return readSelectedMac()
+  if (process.platform === 'win32') return readSelectedWindows()
+  return readSelectedLinux()
 }
 
 /* ------------------------------ macOS ------------------------------ */

@@ -1,5 +1,5 @@
 import { net } from 'electron'
-import { classifyAIError } from './errors'
+import { classifyAIError, isVisionUnsupported } from './errors'
 import type {
   ChatMessage,
   FetchModelsResult,
@@ -32,6 +32,7 @@ export interface StreamOptions {
   reasoningLevel: ReasoningLevel
   temperature: number | null
   maxTokens: number
+  /** Longest silence allowed, before the first byte or between two chunks. */
   timeoutSec: number
   signal?: AbortSignal
   onDelta: (channel: 'text' | 'reasoning', delta: string) => void
@@ -46,11 +47,47 @@ export interface StreamResult {
 /* ============================== public API ============================== */
 
 export async function streamChat(opts: StreamOptions): Promise<StreamResult> {
-  const { provider } = opts
-  const signal = combineSignals(opts.signal, opts.timeoutSec)
-  return provider.kind === 'anthropic'
-    ? streamAnthropic(opts, signal)
-    : streamOpenAICompatible(opts, signal)
+  const idle = startIdleTimer(opts.signal, opts.timeoutSec)
+  try {
+    return opts.provider.kind === 'anthropic'
+      ? await streamAnthropic(opts, idle)
+      : await streamOpenAICompatible(opts, idle)
+  } catch (err) {
+    const sentImages = opts.messages.some((m) => m.images?.length)
+    if (sentImages && err instanceof AIError && isVisionUnsupported(`${err.message} ${err.detail ?? ''}`)) {
+      throw new AIError(err.message, err.detail, err.status, 'VISION_UNSUPPORTED', false)
+    }
+    throw err
+  } finally {
+    idle.stop()
+  }
+}
+
+interface IdleTimer {
+  signal: AbortSignal
+  /** Restart the countdown; called for every chunk the server sends. */
+  touch: () => void
+  stop: () => void
+}
+
+/** Abort only after `timeoutSec` of silence, so a long answer is never cut while it is arriving. */
+function startIdleTimer(user: AbortSignal | undefined, timeoutSec: number): IdleTimer {
+  const ctrl = new AbortController()
+  const expire = (): void => {
+    const reason = new Error('No data received in time')
+    reason.name = 'TimeoutError'
+    ctrl.abort(reason)
+  }
+  const ms = Math.ceil(Math.max(1, timeoutSec) * 1000)
+  let timer = setTimeout(expire, ms)
+  return {
+    signal: user ? AbortSignal.any([user, ctrl.signal]) : ctrl.signal,
+    touch: () => {
+      clearTimeout(timer)
+      timer = setTimeout(expire, ms)
+    },
+    stop: () => clearTimeout(timer)
+  }
 }
 
 export async function testProvider(
@@ -60,7 +97,7 @@ export async function testProvider(
   timeoutSec = 20
 ): Promise<TestResult> {
   const started = Date.now()
-  const signal = combineSignals(undefined, timeoutSec)
+  const signal = totalTimeout(timeoutSec)
   try {
     if (provider.kind === 'anthropic') {
       const res = await postJson(
@@ -122,7 +159,7 @@ export async function fetchModels(
   apiKey: string | undefined,
   timeoutSec = 20
 ): Promise<FetchModelsResult> {
-  const signal = combineSignals(undefined, timeoutSec)
+  const signal = totalTimeout(timeoutSec)
   try {
     const url =
       provider.kind === 'anthropic'
@@ -169,12 +206,29 @@ const STREAM_USAGE_HOSTS = new Set([
   'api.moonshot.cn', 'open.bigmodel.cn', 'api.siliconflow.cn', 'api.x.ai'
 ])
 
-async function streamOpenAICompatible(opts: StreamOptions, signal: AbortSignal): Promise<StreamResult> {
+/** Plain text keeps the simple string form that every compatible server accepts. */
+function openaiContent({ content, images }: ChatMessage): unknown {
+  if (!images?.length) return content
+  return [
+    ...(content ? [{ type: 'text', text: content }] : []),
+    ...images.map(({ mime, data }) => ({ type: 'image_url', image_url: { url: `data:${mime};base64,${data}` } }))
+  ]
+}
+
+function anthropicContent({ content, images }: ChatMessage): unknown {
+  if (!images?.length) return content
+  return [
+    ...images.map(({ mime, data }) => ({ type: 'image', source: { type: 'base64', media_type: mime, data } })),
+    ...(content ? [{ type: 'text', text: content }] : [])
+  ]
+}
+
+async function streamOpenAICompatible(opts: StreamOptions, { signal, touch }: IdleTimer): Promise<StreamResult> {
   const { provider, apiKey, model, messages, reasoningLevel, temperature, maxTokens } = opts
 
   const body: Record<string, unknown> = {
     model,
-    messages: messages.map((m) => ({ role: m.role, content: m.content })),
+    messages: messages.map((m) => ({ role: m.role, content: openaiContent(m) })),
     stream: true,
     ...(STREAM_USAGE_HOSTS.has(hostOf(provider.baseUrl)) ? { stream_options: { include_usage: true } } : {}),
     ...(temperature != null ? { temperature } : {}),
@@ -197,7 +251,7 @@ async function streamOpenAICompatible(opts: StreamOptions, signal: AbortSignal):
   let receivedAny = false
 
   try {
-    for await (const data of readSSE(res, signal)) {
+    for await (const data of readSSE(res, signal, touch)) {
       signal.throwIfAborted()
       const payload = data.trim()
       if (!payload) continue
@@ -240,7 +294,7 @@ async function streamOpenAICompatible(opts: StreamOptions, signal: AbortSignal):
 
 /* ============================== Anthropic streaming ============================== */
 
-async function streamAnthropic(opts: StreamOptions, signal: AbortSignal): Promise<StreamResult> {
+async function streamAnthropic(opts: StreamOptions, { signal, touch }: IdleTimer): Promise<StreamResult> {
   const { provider, apiKey, model, reasoningLevel, temperature, maxTokens } = opts
 
   const system = opts.messages
@@ -251,7 +305,7 @@ async function streamAnthropic(opts: StreamOptions, signal: AbortSignal): Promis
 
   const body: Record<string, unknown> = {
     model,
-    messages: chat.map((m) => ({ role: m.role, content: m.content })),
+    messages: chat.map((m) => ({ role: m.role, content: anthropicContent(m) })),
     max_tokens: maxTokens,
     stream: true
   }
@@ -284,7 +338,7 @@ async function streamAnthropic(opts: StreamOptions, signal: AbortSignal): Promis
   }
 
   try {
-    for await (const data of readSSE(res, signal)) {
+    for await (const data of readSSE(res, signal, touch)) {
       signal.throwIfAborted()
       const payload = data.trim()
       if (!payload) continue
@@ -421,14 +475,13 @@ function toNetworkError(err: unknown, signal: AbortSignal, baseUrl = ''): Error 
   return new AIError(msg, undefined, undefined, classified.code || undefined, classified.retryable)
 }
 
-/** Merge a user abort signal with a timeout into one signal. */
-function combineSignals(user: AbortSignal | undefined, timeoutSec: number): AbortSignal {
-  const timeout = AbortSignal.timeout(Math.ceil(Math.max(1, timeoutSec) * 1000))
-  return user ? AbortSignal.any([user, timeout]) : timeout
+/** Total time limit for the short setup requests (connection test, model list). */
+function totalTimeout(timeoutSec: number): AbortSignal {
+  return AbortSignal.timeout(Math.ceil(Math.max(1, timeoutSec) * 1000))
 }
 
 /** Yields complete SSE data events, joining multiple data fields with a newline. */
-async function* readSSE(res: Response, signal: AbortSignal): AsyncGenerator<string> {
+async function* readSSE(res: Response, signal: AbortSignal, onChunk?: () => void): AsyncGenerator<string> {
   const reader = res.body!.getReader()
   // Abort must wake a pending read even if the transport ignores the fetch signal.
   const cancel = () => {
@@ -441,12 +494,14 @@ async function* readSSE(res: Response, signal: AbortSignal): AsyncGenerator<stri
   let data: string[] = []
   let skipLF = false
   let isJson: boolean | undefined
+  onChunk?.() // the response headers have arrived
   try {
     while (true) {
       signal.throwIfAborted()
       const { done, value } = await reader.read()
       signal.throwIfAborted()
       if (done) break
+      onChunk?.()
       buf += decoder.decode(value, { stream: true })
       // Some gateways return one JSON object despite stream:true, or label SSE as JSON.
       if (isJson === undefined && /\S/.test(buf)) isJson = buf.trimStart().startsWith('{')

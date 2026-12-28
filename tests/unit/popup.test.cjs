@@ -413,7 +413,7 @@ test('Cmd+P toggles pin and Cmd+1 switches prompt preset and requeries when idle
     needsPermission: false,
     turns: [{ q: 'q', a: 'a' }],
     status: 'done',
-    config: { prompts: [{ id: 'p1', name: 'P1' }, { id: 'p2', name: 'P2' }], popupFontSize: 14 }
+    config: { hideOnBlur: true, prompts: [{ id: 'p1', name: 'P1' }, { id: 'p2', name: 'P2' }], popupFontSize: 14 }
   })
   h.effects.forEach((effect) => effect())
   h.listeners.keydown({ key: 'p', metaKey: true, preventDefault: () => {} })
@@ -446,7 +446,7 @@ test('composition lifecycle blocks Enter, send clicks and shortcuts even if the 
 })
 
 test('handled keys and AltGr combinations never run app shortcuts; held pin keys toggle once', async () => {
-  const h = popupHarness()
+  const h = popupHarness({ config: { hideOnBlur: true, prompts: [], providers: [], activeModelId: 'm' } })
   h.effects.forEach((effect) => effect())
   await h.listeners.keydown({ key: 'p', ctrlKey: true, altKey: true })
   await h.listeners.keydown({ key: 'Escape', defaultPrevented: true })
@@ -735,10 +735,12 @@ test('switcher focuses and filters across providers only above eight total model
   }
 })
 
-test('only the last multi-turn answer offers copy thread, matching Cmd/Ctrl+Alt+C Markdown', async () => {
+test('Cmd/Ctrl+Alt+C copies single or multi-turn Q&A Markdown and multi-turn offers copy thread', async () => {
   const turns = [{ q: 'Q1', a: 'A1' }, { q: 'Q2', a: 'A2', incomplete: true }]
-  const expected = '### Turn 1\n\n**Q:**\n\nQ1\n\n**A:**\n\nA1\n\n---\n\n### Turn 2\n\n**Q:**\n\nQ2\n\n**A:**\n\nA2\n\n> Answer may be incomplete.'
+  const expectedSingle = '**Q:**\n\nQ1\n\n**A:**\n\nA1'
+  const expectedMulti = '### Turn 1\n\n**Q:**\n\nQ1\n\n**A:**\n\nA1\n\n---\n\n### Turn 2\n\n**Q:**\n\nQ2\n\n**A:**\n\nA2\n\n> Answer may be incomplete.'
   for (const count of [1, 2]) {
+    const expected = count === 1 ? expectedSingle : expectedMulti
     const h = popupHarness({ turns: turns.slice(0, count), status: 'done' })
     h.effects.forEach((effect) => effect())
     const shortcut = (flags) => h.listeners.keydown({ key: 'c', altKey: true, ctrlKey: true, preventDefault() {}, ...flags })
@@ -748,7 +750,7 @@ test('only the last multi-turn answer offers copy thread, matching Cmd/Ctrl+Alt+
     await shortcut({})
     await shortcut({ ctrlKey: false, metaKey: true, key: '\u00e7', code: 'KeyC' })
     h.render()
-    assert.deepEqual(h.calls, count === 1 ? [] : [['copy', expected], ['copy', expected]])
+    assert.deepEqual(h.calls, [['copy', expected], ['copy', expected]])
     for (const turn of h.state.turns) {
       const render = h.mount(h.find((el) => el.type?.name === 'TurnView' && el.props.turn === turn))
       const button = () => h.inTree(render(), (el) => el.props?.['aria-label'] === 'popup.copyConversation')
@@ -802,12 +804,10 @@ test('pin/settings i18n keys avoid hardcoded shortcuts and popup surfaces key hi
     }
   }
 
-  // Blank card exposes + Grab directly without requiring a turn or prior pin.
+  // Blank card exposes + Grab directly and hides pin button when hideOnBlur=false.
   const blank = popupHarness({ draft: '', config: { hideOnBlur: false, prompts: [], providers: [], activeModelId: 'm' } })
   assert.ok(blank.find((el) => el.props?.className === 'composer__grab'))
-  const alwaysOnPin = blank.find((el) => el.props?.title?.startsWith('popup.pin.alwaysOn'))
-  assert.ok(alwaysOnPin, 'hideOnBlur=false must explain the card stays open')
-  assert.equal(alwaysOnPin.props.active, false)
+  assert.equal(blank.find((el) => el.props?.title?.startsWith('popup.pin')), null)
 
   // Idle answered card hides .composer__hints (preserving on-demand help) while keeping Cmd/Ctrl+K badge visible.
   const { BUILTIN_PROMPTS } = loadSource('src/shared/defaults.ts')

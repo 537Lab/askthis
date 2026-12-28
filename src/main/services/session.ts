@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { LOCAL_PROVIDER_URL } from '@shared/presets'
-import type { CaptureSource, ChatMessage, HistoryEntry, HistoryTurn, QueryEvent } from '@shared/types'
+import { MAX_INPUT_CHARS } from '@shared/constants'
+import { FOLLOW_UP_RULE } from '@shared/defaults'
+import { withImagePlaceholders } from '@shared/images'
+import { LOCAL_PROVIDER_URL, outputTokenBudget } from '@shared/presets'
+import type { CaptureSource, ChatMessage, HistoryEntry, HistoryTurn, ImageAttachment, PromptPreset, QueryEvent } from '@shared/types'
 import type { ConfigStore } from '../store'
 import type { HistoryStore } from './history'
 import { AIError, streamChat } from '../ai/client'
 import type { CaptureResult } from './selection'
-
-const MAX_INPUT_CHARS = 10000
 
 interface SessionHistoryTurn extends HistoryTurn {
   /** The user message actually sent, including any applied template. */
@@ -17,13 +18,21 @@ interface SessionHistoryTurn extends HistoryTurn {
 interface SessionQuestion {
   content: string
   display: string
+  /** Held in memory for this conversation only; history stores a placeholder. */
+  images: ImageAttachment[]
   initial: boolean
+  /** The user picked a preset for this very turn, so its format rules do apply. */
+  presetApplied: boolean
   /** Offsets before this turn; retries must not infer them from array tails. */
   messageIndex: number
   historyIndex: number
   forgotten?: boolean
   /** Unfinished turn, kept only for a live follow-up. */
   partial?: { content: string; answer?: string }
+}
+
+function userMessage(content: string, images: ImageAttachment[]): ChatMessage {
+  return images.length ? { role: 'user', content, images } : { role: 'user', content }
 }
 
 export interface SessionDeps {
@@ -41,6 +50,8 @@ export class QuerySession {
   readonly id: string
   readonly source: CaptureSource
   readonly sourceText: string
+  /** Preset of a conversation resumed from history. Unset means the global default. */
+  promptId?: string
 
   private messages: ChatMessage[] = []
   private controller: AbortController | null = null
@@ -87,6 +98,7 @@ export class QuerySession {
       entry.sessionId || entry.id
     )
     session.historyRowId = entry.id
+    session.promptId = entry.promptId
     session.started = true
     session.startsWithFollowUp = Boolean(entry.startsWithFollowUp)
     session.historyTurns = turns.map((t, index) => ({
@@ -100,6 +112,8 @@ export class QuerySession {
         session.currentQuestion = {
           content,
           display: t.q,
+          images: [],
+          presetApplied: false,
           initial,
           messageIndex: session.messages.length,
           historyIndex: index
@@ -115,6 +129,11 @@ export class QuerySession {
     return this.rawTextLength > MAX_INPUT_CHARS
   }
 
+  /** True when an answered question is already on the card and `captured` is what it started from. */
+  isAbout(captured: string): boolean {
+    return this.started && this.messages.some((m) => m.role === 'assistant') && captured.slice(0, MAX_INPUT_CHARS) === this.sourceText
+  }
+
   /** Kick off automatically when text was captured. */
   async start(): Promise<void> {
     if (!this.sourceText) return
@@ -123,19 +142,19 @@ export class QuerySession {
   }
 
   /** User typed something manually (no capture) — becomes the first question. */
-  async submit(text: string): Promise<void> {
+  async submit(text: string, images: ImageAttachment[] = []): Promise<void> {
     const t = text.trim()
-    if (!t) return
+    if (!t && !images.length) return
     if (!this.started) {
       this.started = true
-      await this.run(this.wrap(t), t)
+      await this.run(this.wrap(t), t, undefined, images)
     } else {
-      const partial = this.currentQuestion?.partial
-      if (partial) {
-        this.messages.push({ role: 'user', content: partial.content })
-        if (partial.answer) this.messages.push({ role: 'assistant', content: partial.answer })
+      const question = this.currentQuestion
+      if (question?.partial) {
+        this.messages.push(userMessage(question.partial.content, question.images))
+        if (question.partial.answer) this.messages.push({ role: 'assistant', content: question.partial.answer })
       }
-      await this.run(t, t)
+      await this.run(t, t, undefined, images)
     }
   }
 
@@ -154,7 +173,7 @@ export class QuerySession {
     }
     const question = this.currentQuestion
     if (question && (question.initial || promptSelected)) {
-      await this.run(this.wrap(question.display), question.display, question)
+      await this.run(this.wrap(question.display), question.display, { ...question, presetApplied: promptSelected })
       return
     }
     await this.regenerate()
@@ -180,10 +199,13 @@ export class QuerySession {
 
   /* ------------------------------ internals ------------------------------ */
 
+  private activePrompt(): PromptPreset | undefined {
+    const { prompts, activePromptId } = this.deps.store.get()
+    return prompts.find((p) => p.id === this.promptId) ?? prompts.find((p) => p.id === activePromptId) ?? prompts[0]
+  }
+
   private wrap(text: string): string {
-    const cfg = this.deps.store.get()
-    const prompt = cfg.prompts.find((p) => p.id === cfg.activePromptId) ?? cfg.prompts[0]
-    const tpl = prompt?.template || '{{text}}'
+    const tpl = this.activePrompt()?.template || '{{text}}'
     if (tpl.includes('{{text}}')) return tpl.replaceAll('{{text}}', () => text)
     return text
   }
@@ -191,7 +213,8 @@ export class QuerySession {
   private async run(
     userContent: string,
     displayQuestion: string,
-    previousQuestion?: SessionQuestion
+    previousQuestion?: SessionQuestion,
+    newImages: ImageAttachment[] = []
   ): Promise<void> {
     if (this.disposed) return
     const cfg = this.deps.store.get()
@@ -201,9 +224,12 @@ export class QuerySession {
     this.currentReqId = reqId
     this.controller?.abort()
     this.controller = null
+    const images = previousQuestion?.images ?? newImages
     const question: SessionQuestion = {
       content: userContent,
       display: displayQuestion,
+      images,
+      presetApplied: previousQuestion?.presetApplied ?? false,
       initial: previousQuestion?.initial ?? (this.currentQuestion === null),
       messageIndex: previousQuestion?.messageIndex ?? this.messages.length,
       historyIndex: previousQuestion?.historyIndex ?? this.historyTurns.length,
@@ -234,13 +260,16 @@ export class QuerySession {
       return
     }
 
-    const prompt = cfg.prompts.find((p) => p.id === cfg.activePromptId) ?? cfg.prompts[0]
+    const prompt = this.activePrompt()
     const requestMessages: ChatMessage[] = []
-    if (prompt?.system) requestMessages.push({ role: 'system', content: prompt.system })
+    // One system message: some compatible servers reject a second one.
+    const isFollowUp = question.messageIndex > 0 && !question.presetApplied
+    const system = [prompt?.system, isFollowUp ? FOLLOW_UP_RULE : ''].filter(Boolean).join('\n\n')
+    if (system) requestMessages.push({ role: 'system', content: system })
     // Keep completed context intact until this attempt succeeds.
     const conversation: ChatMessage[] = [
       ...this.messages.slice(0, question.messageIndex),
-      { role: 'user', content: userContent }
+      userMessage(userContent, images)
     ]
     requestMessages.push(...conversation)
 
@@ -273,7 +302,7 @@ export class QuerySession {
             messages: requestMessages,
             reasoningLevel: cfg.reasoningLevel,
             temperature: cfg.temperature,
-            maxTokens: cfg.maxTokens,
+            maxTokens: outputTokenBudget(prompt?.id, userContent.length, cfg.maxTokens),
             timeoutSec: cfg.requestTimeoutSec,
             signal: ctrl.signal,
             onDelta: (channel, delta) => {
@@ -347,7 +376,12 @@ export class QuerySession {
         cfg.historyEnabled && cfg.historyLimit > 0 &&
         current.historyEnabled && current.historyLimit > 0
       ) {
-        const turnRecord: SessionHistoryTurn = { q: displayQuestion, a: answer, userContent }
+        // history.json holds text only: images become a short placeholder.
+        const turnRecord: SessionHistoryTurn = {
+          q: withImagePlaceholders(displayQuestion, images.length),
+          a: answer,
+          userContent: withImagePlaceholders(userContent, images.length)
+        }
         if (result.incomplete) turnRecord.incomplete = true
         this.historyTurns.splice(
           question.historyIndex,
