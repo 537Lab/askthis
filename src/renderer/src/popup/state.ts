@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import type { ActivatePayload, CaptureSource, PublicConfig, QueryEvent, UsageInfo } from '@shared/types'
+import { MAX_IMAGES } from '@shared/images'
+import type { ActivatePayload, CaptureSource, ImageAttachment, PublicConfig, QueryEvent, UsageInfo } from '@shared/types'
 import { MAX_STAGED_CHARS, QUICK_FOLLOWUP_CHIPS, composeStagedFollowUp, resolveQuickFollowUpChips, type QuickFollowUpChip, type StagedSnippet } from './staged'
 
 export { MAX_STAGED_CHARS, QUICK_FOLLOWUP_CHIPS, composeStagedFollowUp, resolveQuickFollowUpChips, type QuickFollowUpChip, type StagedSnippet }
@@ -11,6 +12,8 @@ let nextSnippetId = 0
 export interface Turn {
   /** The question of this turn (captured text or follow-up). */
   q: string
+  /** Images asked about in this turn. Turns restored from History only carry a text placeholder. */
+  images?: ImageAttachment[]
   a: string
   reasoning: string
   error: string | null
@@ -36,22 +39,35 @@ export interface PopupStore {
   /** Last completed answer to the current question, kept through failed retries. */
   completed: Turn | null
   model: string
+  /** Preset of a conversation reopened from History; unset means the global default. */
+  promptId?: string
   stagedSnippets: StagedSnippet[]
+  /** Images waiting to be sent with the next question. */
+  images: ImageAttachment[]
+  /** Code of the notice above the input: a rejected attachment or a failed capture. */
   stagedError: string
 
   setConfig(config: PublicConfig): void
   applyActivate(payload: ActivatePayload): void
   applyEvent(event: Exclude<QueryEvent, { type: 'delta' }>): void
   applyDeltas(items: Array<{ channel: 'text' | 'reasoning'; delta: string }>): void
-  addUserTurn(text: string): void
+  addUserTurn(text: string, images?: ImageAttachment[]): void
   appendStagedSnippet(text: string): boolean
   setStagedError(code: string): void
   removeStagedSnippet(id: string): void
+  addImage(image: ImageAttachment): void
+  removeImage(index: number): void
+  /** Drop everything waiting to be sent: snippets, images and their notice. */
   clearStagedSnippets(): void
+  clearSessionPrompt(): void
 }
 
-function newTurn(q: string): Turn {
-  return { q, a: '', reasoning: '', error: null, stopped: false, incomplete: false, elapsedMs: null, usage: null }
+function newTurn(q: string, images?: ImageAttachment[]): Turn {
+  return {
+    q,
+    ...(images?.length ? { images } : {}),
+    a: '', reasoning: '', error: null, stopped: false, incomplete: false, elapsedMs: null, usage: null
+  }
 }
 
 export const usePopupStore = create<PopupStore>((set) => ({
@@ -68,6 +84,7 @@ export const usePopupStore = create<PopupStore>((set) => ({
   completed: null,
   model: '',
   stagedSnippets: [],
+  images: [],
   stagedError: '',
 
   setConfig: (config) => set({ config }),
@@ -81,9 +98,10 @@ export const usePopupStore = create<PopupStore>((set) => ({
             incomplete: !!t.incomplete
           }))
         : null
+      const resumeDraft = !!payload.resumeDraft && !s.turns.length && s.needsPermission === !!payload.needsPermission
       return {
         activationSeq: s.activationSeq + 1,
-        resumeDraft: !!payload.resumeDraft && !s.turns.length && s.needsPermission === !!payload.needsPermission,
+        resumeDraft,
         status: restored
           ? 'done'
           : payload.needsPermission
@@ -99,8 +117,10 @@ export const usePopupStore = create<PopupStore>((set) => ({
         turns: restored ?? (payload.text && !payload.needsPermission ? [newTurn(payload.text)] : []),
         completed: restored?.at(-1) ?? null,
         model: payload.restoredModel ?? '',
-        stagedSnippets: [],
-        stagedError: ''
+        promptId: payload.promptId,
+        stagedSnippets: resumeDraft ? s.stagedSnippets : [],
+        images: resumeDraft ? s.images : [],
+        stagedError: payload.captureIssue ? `capture.${payload.captureIssue}` : ''
       }
     }),
 
@@ -130,11 +150,21 @@ export const usePopupStore = create<PopupStore>((set) => ({
       stagedError: ''
     })),
 
-  clearStagedSnippets: () => set({ stagedSnippets: [], stagedError: '' }),
+  addImage: (image) =>
+    set((s) => s.images.length < MAX_IMAGES
+      ? { images: [...s.images, image], stagedError: '' }
+      : { stagedError: 'IMAGE_LIMIT' }),
 
-  addUserTurn: (text) =>
+  removeImage: (index) =>
+    set((s) => ({ images: s.images.filter((_, i) => i !== index), stagedError: '' })),
+
+  clearStagedSnippets: () => set({ stagedSnippets: [], images: [], stagedError: '' }),
+
+  clearSessionPrompt: () => set({ promptId: undefined }),
+
+  addUserTurn: (text, images) =>
     set((s) => ({
-      turns: [...s.turns, newTurn(text)],
+      turns: [...s.turns, newTurn(text, images)],
       completed: null,
       status: 'waiting',
       stagedError: ''
@@ -148,7 +178,7 @@ export const usePopupStore = create<PopupStore>((set) => ({
 
       switch (event.type) {
         case 'start': {
-          if (last) turns[idx] = newTurn(last.q)
+          if (last) turns[idx] = newTurn(last.q, last.images)
           return { status: 'streaming', model: event.model, turns }
         }
         case 'done': {
@@ -167,7 +197,7 @@ export const usePopupStore = create<PopupStore>((set) => ({
             const turn = s.completed
               ? { ...s.completed, reverted: true }
               : event.restoredPartial
-                ? { ...newTurn(last.q), a: event.restoredPartial, reverted: true }
+                ? { ...newTurn(last.q, last.images), a: event.restoredPartial, reverted: true }
                 : last
             if (!turn.a.trim()) turn.a = ''
             if (event.type === 'error') turn.error = event.message

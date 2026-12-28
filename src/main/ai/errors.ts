@@ -6,6 +6,21 @@ export interface ClassifiedAIError {
 }
 
 /**
+ * True when a failed request that carried images was refused because the model
+ * is text-only. Providers phrase it differently and rarely use a stable code:
+ * "unknown variant `image_url`, expected `text`", "does not support image input",
+ * "No endpoints found that support image input". Size and decoding problems with
+ * a supported image are not matched, so their own message stays visible.
+ */
+export function isVisionUnsupported(detail: string): boolean {
+  // Text-only servers may never mention images: they just reject the list of content parts.
+  if (/not a vlm|missing data required for image input|content.{0,40}(?:must be a string|valid string)/i.test(detail)) return true
+  if (!/image|vision|multi-?modal|modalit|图片|图像|视觉|多模态/i.test(detail)) return false
+  if (/too large|too big|exceed|maximum|dimension|resolution|could not process|decode|corrupt|base64|media.?type|mime|image (?:type|format)/i.test(detail)) return false
+  return /support|unknown variant|unrecognized|expected|not (?:accept|allow|enabled|available)|text[- ]only|invalid (?:content )?type|不支持/i.test(detail)
+}
+
+/**
  * 将 HTTP 状态码与底层网络报错归类为面向用户的结构化错误码与重试策略
  */
 export function classifyAIError(

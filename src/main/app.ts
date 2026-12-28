@@ -2,19 +2,31 @@ import { app, clipboard, ipcMain, nativeTheme, screen, shell } from 'electron'
 import os from 'node:os'
 import { IPC } from '@shared/ipc'
 import { resolveLocale, t, type UiLocale } from '@shared/i18n'
-import type { ActivatePayload, AppConfig, HistoryEntry, PlatformInfo, QueryEvent } from '@shared/types'
+import { parseImages } from '@shared/images'
+import { splitPrompts } from '@shared/presets'
+import type {
+  ActivatePayload,
+  AppConfig,
+  AppendSnippetPayload,
+  HistoryEntry,
+  PlatformInfo,
+  QueryEvent,
+  ScreenshotPayload
+} from '@shared/types'
 import { ConfigStore, type ConfigPatch } from './store'
 import { HistoryStore } from './services/history'
 import { checkLatestRelease } from './services/updater'
 import { QuerySession } from './services/session'
 import { captureText, type CaptureResult } from './services/selection'
+import { captureScreenshot } from './services/screenshot'
 import {
   getAccessibilityStatus,
   openAccessibilitySettings,
+  openPrivacySettings,
   promptAccessibility
 } from './services/permissions'
 import { DEFAULT_APPEND_SHORTCUT } from '@shared/defaults'
-import { getRegisteredAppendShortcut, getRegisteredShortcut, registerAppendShortcut, registerEscapeGuard, registerShortcut, unregisterAll, unregisterAppendShortcut, unregisterEscapeGuard } from './services/shortcuts'
+import { canRegisterAppendShortcut, getRegisteredShortcut, registerAppendShortcut, registerEscapeGuard, registerShortcut, unregisterAll, unregisterAppendShortcut, unregisterEscapeGuard } from './services/shortcuts'
 import { PopupWindow } from './windows/popup'
 import { SettingsWindow } from './windows/settings'
 import { createTray, destroyTray, refreshTrayMenu, type TrayLabels } from './tray'
@@ -74,7 +86,10 @@ export class AskThisApp {
   private popupShownAt = 0
   /** Re-entrancy guard: the hotkey can fire again while capture is in flight. */
   private opening = false
+  /** A selection grab or a screenshot started from the card is in flight. */
   private appending = false
+  /** The append hotkey belongs to AskThis only while the card is on screen. */
+  private appendHotkeyActive = false
   private quickLookGeneration = 0
 
   constructor() {
@@ -94,7 +109,6 @@ export class AskThisApp {
     this.applyTheme()
     this.applyLaunchAtLogin(this.store.get().launchAtLogin)
     this.registerHotkey()
-    this.registerAppendHotkey()
     this.setupTray()
 
     this.store.onChange(() => {
@@ -167,13 +181,12 @@ export class AskThisApp {
 
     // If the popup currently owns keyboard focus (user was typing in it),
     // hand focus back to the previous app before simulating a copy.
-    if (visibleBeforeCapture) {
-      const win = this.popup.browserWindow
-      if (win?.isFocused()) {
-        this.popup.hide()
-        await sleep(90)
-        if (this.quitting || generation !== this.quickLookGeneration) return
-      }
+    const suspended = visibleBeforeCapture && Boolean(this.popup.browserWindow?.isFocused())
+    if (suspended) {
+      if (typeof this.popup.suspendForCapture === 'function') this.popup.suspendForCapture()
+      else this.popup.hide()
+      await sleep(90)
+      if (this.quitting || generation !== this.quickLookGeneration) return
     }
 
     const needsPermission = cfg.selectionMode === 'auto' && process.platform === 'darwin' && !getAccessibilityStatus().trusted
@@ -183,10 +196,23 @@ export class AskThisApp {
         capture = await captureText(cfg.selectionMode, cfg.clipboardFallback)
       } catch (err) {
         console.warn('[app] capture failed:', err)
+        capture = { text: '', source: 'none', issue: 'failed' }
       }
     }
 
     if (this.quitting || generation !== this.quickLookGeneration) return
+
+    // Same selection as the card on screen: go back to it. Asking again would
+    // discard the conversation, the draft and any staged snippets.
+    const unread = needsPermission || capture.issue
+    if (visibleBeforeCapture && !unread && this.session?.isAbout?.(capture.text)) {
+      if (suspended && typeof this.popup.resumeAfterCapture === 'function') this.popup.resumeAfterCapture()
+      this.focusPopup()
+      return
+    }
+    // A new question starts from a clean card: default height, position and pin.
+    if (suspended) this.popup.hide()
+
     this.session?.dispose()
     const session = new QuerySession(
       {
@@ -215,8 +241,8 @@ export class AskThisApp {
       autoQuery: !!capture.text,
       resumeDraft: visibleBeforeCapture && !capture.text,
       needsPermission,
-      truncated: session.truncated,
-      promptId: cfg.activePromptId
+      captureIssue: capture.issue,
+      truncated: session.truncated
     }
 
     const loaded = await this.waitForLoad(win)
@@ -264,7 +290,10 @@ export class AskThisApp {
     if (!this.popup.isVisible()) return
     const cfg = this.store.get()
     const needsPermission = cfg.selectionMode === 'auto' && process.platform === 'darwin' && !getAccessibilityStatus().trusted
-    if (needsPermission) return
+    if (needsPermission) {
+      this.sendSnippet({ text: '', source: 'none', issue: 'accessibility' })
+      return
+    }
     this.appending = true
     const generation = this.quickLookGeneration
     const win = this.popup.browserWindow
@@ -283,20 +312,55 @@ export class AskThisApp {
         capture = await captureText(cfg.selectionMode, cfg.clipboardFallback)
       } catch (err) {
         console.warn('[app] append capture failed:', err)
+        capture = { text: '', source: 'none', issue: 'failed' }
       }
       if (this.quitting || generation !== this.quickLookGeneration) return
       if (!wasSuspended && !this.popup.isVisible()) return
-      if (capture.text.trim()) {
-        this.popup.send(IPC.PopupAppendSnippet, { text: capture.text, source: capture.source })
-      } else {
-        this.popup.send(IPC.PopupAppendSnippet, { text: '', source: 'none' })
-      }
+      if (capture.text.trim()) this.sendSnippet({ text: capture.text, source: capture.source })
+      else this.sendSnippet({ text: '', source: 'none', issue: capture.issue })
     } finally {
       if (wasSuspended && !this.quitting && generation === this.quickLookGeneration) {
         this.popup.resumeAfterCapture?.()
       }
       this.appending = false
     }
+  }
+
+  private sendSnippet(payload: AppendSnippetPayload): void {
+    this.popup.send(IPC.PopupAppendSnippet, payload)
+  }
+
+  /** macOS: hide the card, let the user frame an area, then attach it to the draft. */
+  private async takeScreenshot(): Promise<void> {
+    if (process.platform !== 'darwin' || this.appending || this.opening || this.quitting) return
+    if (!this.popup.isVisible()) return
+    this.appending = true
+    const generation = this.quickLookGeneration
+    let result: ScreenshotPayload | null = null
+    try {
+      this.popup.suspendForCapture()
+      // The screenshot tool cancels with Esc, so it must not reach our own guard.
+      this.evaluateEscGuard()
+      await sleep(120)
+      result = await captureScreenshot()
+    } catch (err) {
+      console.warn('[app] screenshot failed:', err)
+      result = { error: 'SCREENSHOT_FAILED' }
+    } finally {
+      this.appending = false
+    }
+    // The card was closed or reused meanwhile; its new owner decides what to show.
+    if (this.quitting || generation !== this.quickLookGeneration) return
+    this.popup.resumeAfterCapture()
+    this.focusPopup()
+    if (result) this.popup.send(IPC.PopupScreenshotResult, result)
+  }
+
+  private focusPopup(): void {
+    const win = this.popup.browserWindow
+    win?.show()
+    win?.focus()
+    this.startEscMonitor()
   }
 
   private releasePopup(): void {
@@ -324,11 +388,6 @@ export class AskThisApp {
       return true
     }
 
-    const cfg = this.store.get()
-    if (entry.promptId && entry.promptId !== cfg.activePromptId && cfg.prompts.some((p) => p.id === entry.promptId)) {
-      this.store.patch({ activePromptId: entry.promptId })
-      this.refreshTray()
-    }
     this.session?.dispose()
     const session = QuerySession.fromHistory(
       {
@@ -353,7 +412,8 @@ export class AskThisApp {
       text: entry.question,
       source: session.source,
       autoQuery: false,
-      promptId: entry.promptId ?? cfg.activePromptId,
+      // The conversation keeps its own preset; the global default stays as it is.
+      promptId: entry.promptId,
       restoredTurns: turns,
       restoredModel: entry.model
     }
@@ -376,6 +436,7 @@ export class AskThisApp {
    */
   private startEscMonitor(): void {
     this.popupShownAt = Date.now()
+    this.setAppendHotkey(true)
     this.evaluateEscGuard()
     if (!this.escMonitorTimer) {
       this.escMonitorTimer = setInterval(() => this.evaluateEscGuard(), 180)
@@ -388,6 +449,7 @@ export class AskThisApp {
       this.escMonitorTimer = null
     }
     this.disableEscapeGuard()
+    this.setAppendHotkey(false)
   }
 
   private evaluateEscGuard(): void {
@@ -486,7 +548,7 @@ export class AskThisApp {
       }
       if ('appendShortcut' in safe) {
         const effectivePrimary = safe.shortcut ?? before.shortcut
-        if (typeof safe.appendShortcut !== 'string' || !safe.appendShortcut.trim() || safe.appendShortcut === effectivePrimary || !this.registerAppendHotkey(safe.appendShortcut)) {
+        if (typeof safe.appendShortcut !== 'string' || !safe.appendShortcut.trim() || safe.appendShortcut === effectivePrimary || !canRegisterAppendShortcut(safe.appendShortcut)) {
           delete safe.appendShortcut
           if (!Object.keys(safe).length) return this.store.getPublic()
         }
@@ -495,13 +557,10 @@ export class AskThisApp {
         this.store.patch(safe)
       } catch (err) {
         if (safe.shortcut && safe.shortcut !== before.shortcut) this.registerHotkey(before.shortcut)
-        if (safe.appendShortcut && safe.appendShortcut !== before.appendShortcut) this.registerAppendHotkey(before.appendShortcut)
         throw err
       }
       const after = this.store.get()
-      if (safe.shortcut && after.appendShortcut === after.shortcut) {
-        unregisterAppendShortcut()
-      }
+      if (this.appendHotkeyActive && (safe.shortcut || safe.appendShortcut)) this.setAppendHotkey(true)
       if (before.launchAtLogin !== after.launchAtLogin) this.applyLaunchAtLogin(after.launchAtLogin)
       if (
         before.locale !== after.locale ||
@@ -610,6 +669,8 @@ export class AskThisApp {
         this.store.patch(nextPatch)
         if (nextPatch.activePromptId) this.refreshTray()
       }
+      // Picking a preset in the card ends the one a restored conversation came with.
+      if (nextPatch.activePromptId && this.session) this.session.promptId = undefined
       if (payload.requery === true && this.session) {
         void this.session.requeryWithCurrentConfig(nextPatch.activePromptId !== undefined)
       }
@@ -624,14 +685,17 @@ export class AskThisApp {
       if (!this.guardSender(e, 'popup')) return
       void this.appendSelectionToPopup()
     })
-    ipcMain.on(IPC.QuerySend, (e, text: unknown) => {
+    ipcMain.on(IPC.PopupScreenshot, (e) => {
       if (!this.guardSender(e, 'popup')) return
-      if (typeof text === 'string') void this.session?.submit(text)
+      void this.takeScreenshot()
     })
-    ipcMain.on(IPC.QueryFollowUp, (e, text: unknown) => {
-      if (!this.guardSender(e, 'popup')) return
-      if (typeof text === 'string') void this.session?.submit(text)
-    })
+    for (const channel of [IPC.QuerySend, IPC.QueryFollowUp]) {
+      ipcMain.on(channel, (e, text: unknown, rawImages: unknown) => {
+        if (!this.guardSender(e, 'popup')) return
+        const images = parseImages(rawImages)
+        if (typeof text === 'string' && images) void this.session?.submit(text, images)
+      })
+    }
     ipcMain.on(IPC.QueryRegenerate, (e) => {
       if (!this.guardSender(e, 'popup')) return
       void this.session?.regenerate()
@@ -701,6 +765,10 @@ export class AskThisApp {
       if (!this.guardSender(e)) return
       openAccessibilitySettings()
     })
+    ipcMain.on(IPC.AppOpenPrivacySettings, (e, pane: unknown) => {
+      if (!this.guardSender(e)) return
+      openPrivacySettings(pane)
+    })
     ipcMain.handle(IPC.AppShortcutStatus, (e) => {
       if (!this.guardSender(e, 'settings')) {
         return { accelerator: '', ok: false, appendAccelerator: '', appendOk: false }
@@ -711,7 +779,7 @@ export class AskThisApp {
         accelerator: cfg.shortcut,
         ok: getRegisteredShortcut() === cfg.shortcut,
         appendAccelerator: appendAccel,
-        appendOk: getRegisteredAppendShortcut() === appendAccel
+        appendOk: canRegisterAppendShortcut(appendAccel)
       }
     })
   }
@@ -726,19 +794,22 @@ export class AskThisApp {
     return ok
   }
 
-  private registerAppendHotkey(accel = this.store.get().appendShortcut ?? DEFAULT_APPEND_SHORTCUT): boolean {
-    const primary = this.store.get().shortcut
-    if (!accel || accel === primary) {
-      console.warn(`[app] skipped append shortcut "${accel}" (empty or conflicts with primary)`)
-      return false
+  /** Claim the append hotkey while the card is shown, and give it back to other apps afterwards. */
+  private setAppendHotkey(active: boolean): void {
+    if (!active) {
+      if (this.appendHotkeyActive) unregisterAppendShortcut()
+      this.appendHotkeyActive = false
+      return
     }
-    const ok = registerAppendShortcut(accel, () => {
-      void this.appendSelectionToPopup()
-    })
-    if (!ok) {
+    this.appendHotkeyActive = true
+    const { shortcut, appendShortcut: accel = DEFAULT_APPEND_SHORTCUT } = this.store.get()
+    if (accel === shortcut) {
+      unregisterAppendShortcut()
+      return
+    }
+    if (!registerAppendShortcut(accel, () => void this.appendSelectionToPopup())) {
       console.warn(`[app] failed to register append shortcut "${accel}" (primary shortcut unaffected)`)
     }
-    return ok
   }
 
   private applyTheme(): void {
@@ -775,7 +846,7 @@ export class AskThisApp {
       labels,
       onOpen: () => void this.openQuickLook(),
       onSettings: () => this.openSettings(),
-      prompts: (cfg.prompts ?? []).map((p) => ({
+      prompts: splitPrompts(cfg.prompts ?? [], cfg.activePromptId, loc).resident.map((p) => ({
         id: p.id,
         name: p.name,
         active: p.id === cfg.activePromptId

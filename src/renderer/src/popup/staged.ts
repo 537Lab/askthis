@@ -58,7 +58,23 @@ const BUILTIN_PROMPT_CATEGORIES: Readonly<Record<string, PresetChipCategory>> = 
 }
 
 const MATH_SIGNAL = /\\(?:frac|sum|int|sqrt|prod|lim|partial|nabla)\b|\$\$|[∑∫∂∇≤≥≠±√∈∀∃]|矩阵|张量|维度|公式/
-const CODE_SIGNAL = /```|\b(?:function|const|let|var|class|def|import|return|async|await|struct|enum)\b|=>|::|\{[^{}\n]*;[^{}\n]*\}/
+
+/**
+ * Keywords such as let, class, return and import are ordinary English words, so
+ * they only count together with the syntax that follows them in real code.
+ */
+const CODE_SIGNAL = new RegExp([
+  '```|=>|::|\\{[^{}\\n]*;[^{}\\n]*\\}|^\\s*#include\\b',
+  '\\)\\s*(?::\\s*[\\w<>[\\]| ]+)?\\{',
+  '\\b(?:const|let|var)\\s+(?:[\\w$]+\\s*(?::[^=\\n]+)?=|[{[])',
+  '\\bdef\\s+\\w+\\s*\\(',
+  '\\bclass\\s+[A-Z]\\w*(?:\\s+(?:extends|implements)\\s+[\\w.]+|\\s*\\([\\w., ]*\\))?\\s*[{:]\\s*$',
+  '\\b(?:struct|enum)\\s+\\w+\\s*\\{',
+  '\\bimport\\s+(?:[^\\n]*\\bfrom\\s+)?[\'"]',
+  '^\\s*(?:from\\s+[\\w.]+\\s+import\\s|import\\s+[\\w.]+\\s+as\\s+\\w+\\s*$)',
+  '^\\s*return\\b[^\\n]*;\\s*$',
+  '\\bawait\\s+[\\w$.]+\\('
+].join('|'), 'm')
 
 function isShortTermLookup(text: string): boolean {
   const s = text.trim()

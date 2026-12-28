@@ -2,7 +2,7 @@
 
 > Select to ask. Nothing selected? Just type. — a lightweight AI card for your desktop.
 
-While reading, writing or browsing code, press **`⌥⇧D` (macOS) / `Alt+Shift+D` (Windows, Linux)**. No need to open a chat window first.
+While reading, writing or browsing code, press **`⌃⇧D` (macOS fresh install) / `Alt+Shift+D` (Windows, Linux; existing configs preserved)**. No need to open a chat window first.
 
 | Have text to look up? | Have a question to ask? |
 | --- | --- |
@@ -15,18 +15,16 @@ In the default automatic mode, no selection means waiting for your input — **n
 
 ![AskThis pure-light quick-look card with contextual follow-up chips](docs/images/v0.5.1/lookup-chips.png)
 
-Bring your own API key and choose your AI service, or run local models through Ollama / LM Studio for free. AskThis is open source, requires no account, uses no third-party relay, and includes zero telemetry. Keys live in your OS keychain. **No free cloud credits or built-in ChatGPT / Codex subscription sign-in are included.** Cloud API usage is billed separately by your provider; a web-chat subscription is not API credit.
+Bring your own API key and choose your AI service, or run local models through Ollama / LM Studio for free. AskThis is source-available (MITNC-1.0), requires no account, uses no third-party relay, and includes zero telemetry. Keys live in your OS keychain. **No free cloud credits or built-in ChatGPT / Codex subscription sign-in are included.** Cloud API usage is billed separately by your provider; a web-chat subscription is not API credit.
 
-## v0.5.4 · Contextual follow-ups, multi-snippet staging & 10-preset quick switcher
+## v0.6.0 · 60-Second Onboarding, Honest Follow-Ups & Vision Screenshot/Paste Q&A
 
-> This page covers **v0.5.4**. Visit [Releases](https://github.com/537Lab/askthis/releases/latest) to download packages for macOS, Windows, and Linux. [Full Changelog](CHANGELOG.md)
+> This page covers **v0.6.0**. Visit [Releases](https://github.com/537Lab/askthis/releases/latest) to download packages for macOS, Windows, and Linux. [Full Changelog](CHANGELOG.md)
 
-- **Select to ask + context-aware 3-chip follow-ups**: automatically offers 3 tailored one-click follow-up chips based on what you're looking at (vocabulary: 2 example sentences / synonym contrast / common pitfalls; code: walk line by line / edge cases / minimal example; math derivation: plug in numbers / counterexample / comparison table).
-- **`+ Grab Selection ⌥⇧A` multi-snippet staging**: click the blue button in the card footer or press `⌥⇧A` (`Alt+Shift+A` on Windows/Linux) to queue scattered prompts, conditions, or code blocks as `[Snippet 1]`, `[Snippet 2]`, and send them together in one shot.
-- **Local offline LaTeX & steady reading**: formulas render locally with zero external CDN and copy cleanly as TeX source; streaming preserves scroll position, text selection, and table/code stability; History search highlights and reveals matches inside tables, code, and formulas.
-- **`⌘K` two-column quick switcher (10 built-in presets)**: press `⌘K` / `Ctrl+K` to toggle prompts, model, and reasoning effort (with live search above 8 models). Includes Quick Lookup (Chinese & English), Translate, Explain Code, Summarize, Polish, **ADHD-Friendly Reading**, **Exam-Safe Translation** (plain-language decoding + formula prerequisites), **Step-by-Step Hand Trace** (dimension checks + cheat-sheet summary), and **Humanized Polish** (`unslop-zh`, blending fidelity-first de-AI-slop with natural author voice). Re-answer immediately or reorder presets in Settings.
-- **Pin card, live shortcut hints & full keyboard flow**: OS-formatted live shortcut hints appear on buttons and tooltips; pin the popup (`⌘P` / `Ctrl+P`) to write side-by-side; press `⌘1`–`⌘6` (`Ctrl+1`–`6`) for the first 6 presets; copy multi-turn threads with `⌘⌥C` / `Ctrl+Alt+C`; fenced code blocks include language tags and one-click Copy Code; scale font size (`12–18 px`) with `⌘=` / `⌘-` / `⌘0`; use `⌘R` to regenerate, `⌘⇧C` to copy, `⌘,` for Settings; click **Continue in card** in History to resume multi-turn conversations.
-- **History management, friendly onboarding & cross-platform polish**: press `⌘F` / `Ctrl+F` to search across questions, follow-ups, answers, models, and prompts, copy Q&A Markdown, export selected threads, or batch-delete visible filtered rows with confirmation; missing-key cards warmly guide you to enter your own API key or connect local Ollama for free; each provider remembers its last model, keeps the last valid answer on failed retries, displays streaming `tok` usage, and supports on-demand GitHub Release checks (zero telemetry); Linux tries primary selection first (`wl-paste --primary` on Wayland, `xclip`/`xsel` before `xdotool` on X11).
+- **Paste Images + macOS Interactive Box Screenshot Q&A**: paste clipboard images directly (`⌘V` / `Ctrl+V`) or click the screenshot action / press `⌘⇧S` (macOS) to capture a screen region (paper formulas, charts, scanned PDFs) and ask multi-turn questions using vision-capable models. `history.json` stores only lightweight `[image]` placeholders—never huge base64 blobs.
+- **60-Second First Success**: saving an API key automatically activates that provider when the active service isn't ready; Settings opens with a concise 3-step quick-start card including a live practice sentence; default prompt matches OS locale; fresh macOS installs default to conflict-free `⌃⇧D`; distinguishes truly empty selections from missing macOS Automation/Accessibility permissions.
+- **Follow-Ups That Obey & Smarter Defaults**: follow-up turns lift first-turn format limits so one-click chips like "Compare table" or "Explain edits" actually work; tightened code heuristics prevent normal English sentences containing `let`/`class` from triggering code chips; streaming requests use an idle timeout rather than cutting off long answers at 60s; default output cap raised to `4096` tokens; lookup prompts render standard LaTeX math locally.
+- **Cleaner Interface**: pressing the primary shortcut on an unchanged selection focuses the open card instead of wiping staged snippets; `⌘⌥C` / `Ctrl+Alt+C` copies full Markdown on both single- and multi-turn cards; pin button appears only when hide-on-blur is enabled; 5 core presets stay resident while the rest live cleanly in the preset library; card reasoning depth simplifies to Fast / Standard / Deep.
 
 <details>
 <summary>See pure-light captures: multi-snippet math, ⌘K quick switcher & code explanation (compiled renderer demo)</summary>
@@ -50,7 +48,7 @@ All four screenshots are **pure-light 2× captures** of the compiled Electron re
 - **Choose models and prompts**: multiple providers, compatible APIs, custom prompts, and 10 built-in presets covering lookup, translation, code explanation, summaries, polishing, plus **ADHD-Friendly Reading**, **Exam-Safe Translation**, **Step-by-Step Hand Trace & Shape Tracking**, and **Humanized Polish** (anti-AI-slop while preserving author voice).
 - **Keep it on your desktop**: light / dark themes, Chinese / English UI and local history.
 
-> **Scope:** AskThis handles text, not screenshot recognition / OCR. For images, scanned pages or interfaces with no selectable text, extract the text yourself and paste it in. Selection capture depends on the app and system permissions; it does not work in every application.
+> **Scope:** AskThis supports pasted images and (on macOS) box-screenshot Q&A via vision-capable models, but does **not** bundle an offline local OCR engine or full-page translation. Selection capture depends on the app and system permissions; it does not work in every application.
 
 ## Honest Comparison
 
@@ -59,25 +57,25 @@ Every tool shines at a different job—pick the one that fits your daily workflo
 | Feature | **AskThis** | Bob | Easydict | PopClip | Immersive Translate | Raycast |
 | --- | --- | --- | --- | --- | --- | --- |
 | **Platforms** | **macOS / Win / Linux** | macOS | macOS | macOS | Browser extension (primary) | macOS (Win expanding) |
-| **License & Cost** | **Open source (MITNC-1.0) · Free BYOK + local Ollama, no subscription or telemetry** | Commercial paid (App Store) | Open source · BYOK / free built-in engines | Paid one-time | Freemium subscription · BYOK supported | Freemium (AI needs Pro or extension BYOK) |
+| **License & Cost** | **Source-available (MITNC-1.0) · Free BYOK + local Ollama, no subscription or telemetry** | Commercial paid (App Store) | Open source · BYOK / free built-in engines | Paid one-time | Freemium subscription · BYOK supported | Freemium (AI needs Pro or extension BYOK) |
 | **No-selection typing** | **Yes** (blank card waits for input; never silently sends old clipboard) | Manual input window | Manual input window | Selection-driven | Page/document-driven | Launcher prompt |
 | **Multi-snippet staging** | **`+ Grab Selection` across pages into one prompt** | No native staging | No native staging | Single selection | Not applicable | Manual copy/paste |
 | **Context-aware follow-ups** | **3 tailored one-click chips per context** | Single-shot lookup focus | Single-shot lookup focus | Extension-dependent | Bilingual overlay focus | Custom commands |
 | **Offline LaTeX math** | **Local rendering; copy preserves TeX source** | Not primary focus | Not primary focus | Not primary focus | Not primary focus | Extension-dependent |
-| **OCR / full-page translation** | No OCR or full-page translation | Strong OCR & translation | Strong OCR & dictionaries | Extension-dependent | Strong full-page web & PDF | Not primary focus |
+| **Vision Q&A / full-page** | **Paste image & macOS box screenshot via vision models**; no full-page translation | Strong OCR & translation | Strong OCR & dictionaries | Extension-dependent | Strong full-page web & PDF | Not primary focus |
 
 > If you need screenshot OCR or full-page bilingual web/PDF translation, Bob, Easydict, and Immersive Translate are excellent tools. If you want a **cross-platform desktop card that stages scattered snippets, renders LaTeX offline, and runs BYOK / local Ollama with zero subscription or telemetry**, AskThis fills that gap.
 
 ## Download & install
 
-Open **[Releases](https://github.com/537Lab/askthis/releases/latest)**, expand **Assets**, and choose your package for `v0.5.4` — not Source code.
+Open **[Releases](https://github.com/537Lab/askthis/releases/latest)**, expand **Assets**, and choose your package for `v0.6.0` — not Source code.
 
 | Platform | Which file? | Verification scope |
 | --- | --- | --- |
-| macOS · Apple silicon | `AskThis-0.5.4-arm64.dmg` | macOS is the primary hardware-verified platform; this does not imply coverage of every chip or OS version |
-| macOS · Intel | `AskThis-0.5.4-x64.dmg` | Same scope; choose the package matching your chip |
-| Windows | `AskThis-0.5.4-setup-x64.exe` / `setup-arm64.exe` / `portable-x64.exe` | CI smoke-tested; earlier releases were hardware-checked, **v0.5.4 interactions await hardware re-verification** |
-| Linux | `AskThis-0.5.4-x64.AppImage` / `.deb` | CI smoke-tested; **not yet verified on real hardware** |
+| macOS · Apple silicon | `AskThis-0.6.0-arm64.dmg` | macOS is the primary hardware-verified platform; this does not imply coverage of every chip or OS version |
+| macOS · Intel | `AskThis-0.6.0-x64.dmg` | Same scope; choose the package matching your chip |
+| Windows | `AskThis-0.6.0-setup-x64.exe` / `setup-arm64.exe` / `portable-x64.exe` | CI smoke-tested; earlier releases were hardware-checked, **v0.6.0 interactions await hardware re-verification** |
+| Linux | `AskThis-0.6.0-x64.AppImage` / `.deb` | CI smoke-tested; **not yet verified on real hardware** |
 
 > ### First Open (unsigned open-source builds · 2 quick steps)
 >
@@ -99,7 +97,7 @@ Open **[Releases](https://github.com/537Lab/askthis/releases/latest)**, expand *
 
 1. **Launch AskThis.** A manual launch opens Settings; the app then lives in the menu bar / tray.
 2. **Connect a model.** In Settings → Providers, select a service, save your API key, click **Fetch models**, and select a model. Configure local services according to their setup.
-3. **Try typing first.** Clear any text selection, press `⌥⇧D` / `Alt+Shift+D`, type “Explain recursion in one sentence”, and press `Enter`.
+3. **Try typing first.** Clear any text selection, press `⌃⇧D` (macOS fresh install) / `Alt+Shift+D`, type “Explain recursion in one sentence”, and press `Enter`.
 4. **Try a selection.** Select a word in a webpage or document and press the same shortcut. If macOS requests permission, grant it and restart.
 
 ### Everyday usage

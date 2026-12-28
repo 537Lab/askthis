@@ -50,9 +50,9 @@ test('fresh installs default to selection-or-input, not stale clipboard fallback
   assert.equal(store.get().popupFontSize, 14)
 })
 
-test('fresh v7 installs include one lossless ADHD reading preset', (t) => {
+test('fresh v8 installs include one lossless ADHD reading preset', (t) => {
   const { store } = tempStore(t)
-  assert.equal(store.get().version, 7)
+  assert.equal(store.get().version, 8)
   const matches = store.get().prompts.filter(p => p.id === 'adhd-read')
   assert.equal(matches.length, 1)
   const [prompt] = matches
@@ -64,10 +64,10 @@ test('fresh v7 installs include one lossless ADHD reading preset', (t) => {
   }
 })
 
-test('fresh v7 installs append study and anti-slop presets once in order', (t) => {
+test('fresh v8 installs append study and anti-slop presets once in order', (t) => {
   const { store } = tempStore(t)
   const { prompts, activePromptId } = store.get()
-  assert.equal(CONFIG_VERSION, 7)
+  assert.equal(CONFIG_VERSION, 8)
   assert.equal(activePromptId, 'lookup-zh')
   assert.deepEqual(Array.from(prompts, p => p.id), [
     'lookup-zh', 'lookup-en', 'translate-zh', 'explain-code', 'summarize', 'polish',
@@ -111,7 +111,7 @@ for (const version of [1, 2, 3, 4, 5, 'legacy']) {
     const imported = tempStore(t)
     imported.store.patch(config)
     for (const current of [store, new ConfigStore(dir), imported.store, new ConfigStore(imported.dir)]) {
-      assert.equal(current.get().version, 7)
+      assert.equal(current.get().version, 8)
       assert.equal(current.get().activePromptId, 'mine')
       assert.deepEqual(structuredClone(current.get().prompts), expected)
     }

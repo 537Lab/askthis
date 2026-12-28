@@ -11,6 +11,15 @@ export const ADHD_READ_PROMPT: PromptPreset = {
   builtin: true
 }
 
+/**
+ * ADHD_READ_PROMPT reproduces the whole text, so its output grows with the
+ * input. Lift the output cap for it instead of cutting the reading short.
+ */
+export function outputTokenBudget(promptId: string | undefined, inputChars: number, configured: number): number {
+  if (promptId !== ADHD_READ_PROMPT.id) return configured
+  return Math.max(configured, Math.min(16384, 4096 + inputChars))
+}
+
 export const EXAM_TRANSLATE_PROMPT: PromptPreset = {
   id: 'exam-translate',
   name: '考场速译防踩坑',
@@ -47,6 +56,29 @@ export const UNSLOP_ZH_PROMPT: PromptPreset = {
 }
 
 export const LOCAL_PROVIDER_URL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i
+
+/** True when a provider can answer without further setup: a saved key, or a local endpoint. */
+export function isProviderReady(provider: { baseUrl: string; hasKey: boolean } | undefined): boolean {
+  return Boolean(provider?.baseUrl && (provider.hasKey || LOCAL_PROVIDER_URL.test(provider.baseUrl)))
+}
+
+const RESIDENT_PROMPT_IDS = ['translate-zh', 'explain-code', 'summarize', 'polish']
+
+/**
+ * One lookup preset plus four common tasks stay in view; the other built-ins sit
+ * in the preset library. The user's own presets and the active one are never
+ * tucked away. Order follows the user's list.
+ */
+export function splitPrompts<T extends Pick<PromptPreset, 'id' | 'builtin'>>(
+  prompts: readonly T[],
+  activeId: string,
+  locale: 'zh-CN' | 'en-US'
+): { resident: T[]; library: T[] } {
+  const lookup = locale === 'zh-CN' ? 'lookup-zh' : 'lookup-en'
+  const isResident = (p: T): boolean =>
+    !p.builtin || p.id === activeId || p.id === lookup || RESIDENT_PROMPT_IDS.includes(p.id)
+  return { resident: prompts.filter(isResident), library: prompts.filter((p) => !isResident(p)) }
+}
 
 export const BUILTIN_PROMPT_DESC_KEYS: Readonly<Record<string, string>> = {
   'lookup-zh': 'prompt.desc.lookup-zh',

@@ -1,10 +1,23 @@
 import type { AppConfig, PromptPreset } from './types'
 import { ADHD_READ_PROMPT, EXAM_TRANSLATE_PROMPT, STEP_TRACE_PROMPT, UNSLOP_ZH_PROMPT } from './presets'
 
-export const CONFIG_VERSION = 7
+export const CONFIG_VERSION = 8
 
 export const DEFAULT_SHORTCUT = 'Alt+Shift+D'
+/** Fresh macOS installs. Option+Shift+letter types a symbol when registration fails. */
+export const MAC_DEFAULT_SHORTCUT = 'Control+Shift+D'
 export const DEFAULT_APPEND_SHORTCUT = 'Alt+Shift+A'
+
+export const DEFAULT_MAX_TOKENS = 4096
+/** Default before v8, raised once for configs that never changed it. */
+export const LEGACY_MAX_TOKENS_V7 = 2048
+
+/**
+ * Appended to the system prompt of every follow-up. Preset format limits
+ * ("translation only", "no change list") describe the first answer and would
+ * otherwise override what the user is asking for now.
+ */
+export const FOLLOW_UP_RULE = `【追问规则】以用户最新追问要求为准，首轮格式限制（如仅输出译文/禁附改动清单）不再适用。事实准确与保真要求不变；用户没有另行要求时，沿用上文的回答语言。`
 
 /* ============================== Built-in prompts ============================== */
 
@@ -44,6 +57,25 @@ export const LEGACY_UNSLOP_ZH_SYSTEM_V6 = `你是中英双语去味编辑。只�
 3. 定向去AI味（仅改空泛/重复）：删起跑铺垫、客服腔与套尾（让我们深入看看/好问题/总而言之/拭目以待）；删假对比与拔高（不仅是…更是…/标志着新时代/彰显了…/not X, but Y）；减空词（赋能/闭环/无缝/至关重要/delve/crucial/seamless）及赘句（进行+动词、层叠“的”、同义四字堆叠、万能“随着…发展”）；压重复限定；去装饰粗体、emoji与悬念破折号；中文统一弯引号与标点，英文与代码保原样。
 4. 直接输出最终稿，禁附说明、评分或清单；无需改则原样返回。`
 
+/** Exact v7 lookup prompts (LaTeX forbidden), upgraded once during v7 → v8. */
+export const LEGACY_LOOKUP_SYSTEMS_V7: Readonly<Record<string, string>> = {
+  'lookup-zh': `你是「速查」助手，为用户提供快速、极简且准确的查询结果。规则：
+1. 语言：除「中文→英文」翻译或用户明确要求其他语言外，一律使用简体中文作答（包括纯英文术语、缩写、代码与问题）。
+2. 输入为术语、缩写、公式或代码片段：第一行用一句话说清「它是什么」（公式先说明用途），必要时再补最多 2 条最关键信息。通用概念须先给通用定义，勿把单一领域或示例说成唯一用途（带语境时再点出当前用法）；无语境的常见多义缩写可简略注明另一主要义项。不要展开讲解，用户需要深入时会另行提问。
+3. 输入为句子或段落：给出翻译（中文→英文，其他语言→简体中文）。
+4. 输入为问题：直接给出简明答案，控制在 1-3 行。
+5. 强调用 **加粗**，代码或变量用 \`反引号\`；不要使用标题、表格或链接。
+6. 数学表达用普通文本符号（如 n(n-1)(n+1)、Σ、√），不要使用 LaTeX。
+7. 直接给出正文，无开场白、无结束语。`,
+  'lookup-en': `You are a quick-lookup assistant. Give ultra-concise, accurate answers. Rules:
+1. Language: respond in English by default (including for non-English terms, code, or questions), unless the user asks for another language.
+2. Term, abbreviation, formula or code snippet: one sentence explaining what it is on the first line (for formulas, state its purpose first), then at most 2 key facts if needed. For general concepts, state the general definition first — do not narrow a general term to a single domain or example (if context is given, briefly note its usage there); for common ambiguous abbreviations without context, briefly note another major meaning. Do not lecture.
+3. Sentence or paragraph: translate non-English text into English; if already English, concisely explain or paraphrase it.
+4. A question: answer directly in 1-3 lines.
+5. Use **bold** for emphasis and \`backticks\` for code. No headings, tables or links. Plain-text math only (no LaTeX).
+6. Output the content directly — no preamble, no closing.`
+}
+
 export const BUILTIN_PROMPTS: PromptPreset[] = [
   {
     id: 'lookup-zh',
@@ -54,7 +86,7 @@ export const BUILTIN_PROMPTS: PromptPreset[] = [
 3. 输入为句子或段落：给出翻译（中文→英文，其他语言→简体中文）。
 4. 输入为问题：直接给出简明答案，控制在 1-3 行。
 5. 强调用 **加粗**，代码或变量用 \`反引号\`；不要使用标题、表格或链接。
-6. 数学表达用普通文本符号（如 n(n-1)(n+1)、Σ、√），不要使用 LaTeX。
+6. 数学公式用标准 LaTeX：行内写 $...$，单独成行写 $$...$$，中文说明放在公式外。
 7. 直接给出正文，无开场白、无结束语。`,
     template: '{{text}}',
     builtin: true
@@ -67,7 +99,7 @@ export const BUILTIN_PROMPTS: PromptPreset[] = [
 2. Term, abbreviation, formula or code snippet: one sentence explaining what it is on the first line (for formulas, state its purpose first), then at most 2 key facts if needed. For general concepts, state the general definition first — do not narrow a general term to a single domain or example (if context is given, briefly note its usage there); for common ambiguous abbreviations without context, briefly note another major meaning. Do not lecture.
 3. Sentence or paragraph: translate non-English text into English; if already English, concisely explain or paraphrase it.
 4. A question: answer directly in 1-3 lines.
-5. Use **bold** for emphasis and \`backticks\` for code. No headings, tables or links. Plain-text math only (no LaTeX).
+5. Use **bold** for emphasis and \`backticks\` for code. No headings, tables or links. Write math in standard LaTeX: $...$ inline, $$...$$ on its own line.
 6. Output the content directly — no preamble, no closing.`,
     template: '{{text}}',
     builtin: true
@@ -129,7 +161,7 @@ export function createDefaultConfig(): AppConfig {
     activeModelId: '',
     reasoningLevel: 'low',
     temperature: null,
-    maxTokens: 2048,
+    maxTokens: DEFAULT_MAX_TOKENS,
     showReasoning: true,
     requestTimeoutSec: 60,
 

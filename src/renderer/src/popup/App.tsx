@@ -1,14 +1,43 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { localizeError, resolveLocale } from '@shared/i18n'
 import { DEFAULT_APPEND_SHORTCUT } from '@shared/defaults'
-import { getPromptDescKey } from '@shared/presets'
+import { MAX_IMAGES, withImagePlaceholders } from '@shared/images'
+import { getPromptDescKey, splitPrompts } from '@shared/presets'
+import { imageUrl, pastedImages, readImage } from './images'
 import { MAX_STAGED_CHARS, composeStagedFollowUp, formatShortcutHint, resolveQuickFollowUpChips } from './staged'
 import { usePopupStore, type PopupStatus, type Turn } from './state'
 import { LocaleProvider, useT, Button, IconButton, Spinner } from '../shared/ui'
-import { CloseIcon, CopyIcon, CheckIcon, MessageIcon, StopIcon, LockIcon, LogoIcon, RefreshIcon, GearIcon, PinIcon } from '../shared/icons'
+import { CloseIcon, CopyIcon, CheckIcon, StopIcon, LockIcon, LogoIcon, RefreshIcon, GearIcon, PinIcon } from '../shared/icons'
 import { closeOpenFence, formatConversationAsMarkdown } from '../shared/history-export'
 import { Markdown } from '../shared/markdown'
-import type { CaptureSource, PublicConfig, ReasoningLevel } from '@shared/types'
+import type { CaptureSource, PromptPreset, PublicConfig, ReasoningLevel, SessionOverrides } from '@shared/types'
+
+/** The card offers three depths; Settings keeps all five levels. */
+const DEPTHS = [
+  { id: 'fast', level: 'low', covers: ['off', 'low'] },
+  { id: 'standard', level: 'medium', covers: ['medium'] },
+  { id: 'deep', level: 'high', covers: ['high', 'max'] }
+] as const satisfies readonly { id: string; level: ReasoningLevel; covers: readonly ReasoningLevel[] }[]
+
+function depthOf(level: ReasoningLevel): string {
+  return DEPTHS.find((depth) => (depth.covers as readonly ReasoningLevel[]).includes(level))!.id
+}
+
+/** Saved and copied text shows a placeholder where an image was. */
+function questionText({ q, images }: Turn): string {
+  return withImagePlaceholders(q, images?.length ?? 0)
+}
+
+function conversationMarkdown(turns: readonly Turn[]): string {
+  return formatConversationAsMarkdown(turns.map((turn) => ({ ...turn, q: questionText(turn) })))
+}
+
+async function quickSwitch(patch: SessionOverrides & { popupFontSize?: number; requery?: boolean }): Promise<PublicConfig> {
+  const next = await window.api.popup.quickSwitch(patch)
+  // An explicit choice replaces the preset a reopened conversation came with.
+  if (patch.promptId) usePopupStore.getState().clearSessionPrompt?.()
+  return next
+}
 
 export function App(): React.JSX.Element {
   const config = usePopupStore((s) => s.config)
@@ -40,32 +69,36 @@ function PopupCard(): React.JSX.Element {
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [pinned, setPinned] = useState(false)
   const [actionError, setActionError] = useState('')
-  const [copyNotice, setCopyNotice] = useState<'popup.latestCopied' | 'popup.partialCopied' | 'popup.conversationCopied'>()
+  const [copyNotice, setCopyNotice] = useState<'popup.latestCopied' | 'popup.partialCopied' | 'popup.markdownCopied' | 'popup.conversationCopied'>()
+  const [focused, setFocused] = useState(() => (typeof document.hasFocus === 'function' ? document.hasFocus() : true))
   const busy = store.status === 'waiting' || store.status === 'streaming'
   const hasTurns = store.turns.length > 0
   const stagedSnippets = store.stagedSnippets ?? []
-  const stagedError = store.stagedError ?? ''
-  const stagedErrorText = stagedError === 'STAGED_LIMIT_EXCEEDED'
-    ? t('popup.stagedLimitExceeded', { max: MAX_STAGED_CHARS })
-    : stagedError === 'EMPTY_SELECTION'
-      ? t('popup.emptySelection')
-      : stagedError
+  const images = store.images ?? []
+  const hasStaged = stagedSnippets.length > 0 || images.length > 0
+  const notice = stagedNotice(store.stagedError ?? '', t)
+  const isMac = (navigator.platform ?? '').toLowerCase().includes('mac')
+  const activePromptId = store.config?.prompts?.some((p) => p.id === store.promptId) ? store.promptId! : store.config?.activePromptId ?? ''
   const showQuickChips = !busy && hasTurns && store.status === 'done'
-  const quickChips = resolveQuickFollowUpChips(store.config?.activePromptId, store.turns[0]?.q ?? store.question)
+  const quickChips = resolveQuickFollowUpChips(activePromptId, store.turns[0]?.q ?? store.question)
+  const screenshotKeyHint = formatShortcutHint('Command+Shift+S')
   const appendKeyHint = formatShortcutHint(store.config?.appendShortcut || DEFAULT_APPEND_SHORTCUT)
   const switchKeyHint = formatShortcutHint('CommandOrControl+K')
   const pinKeyHint = formatShortcutHint('CommandOrControl+P')
   const settingsKeyHint = formatShortcutHint('CommandOrControl+,')
   const copyKeyHint = formatShortcutHint('CommandOrControl+Shift+C')
-  const canSend = Boolean(draft.trim() || stagedSnippets.length > 0)
+  const canSend = Boolean(draft.trim() || hasStaged)
   const cfg = store.config
+  // Pinning only matters while losing focus would hide the card.
+  const canPin = cfg?.hideOnBlur ?? false
   const maxH = cfg?.maxWindowHeight ?? 560
   const maxInputHeight = Math.min(108, Math.max(26, maxH - 170))
   const fontSize = cfg?.popupFontSize ?? 14
   const level = cfg?.reasoningLevel
-  const activePrompt = cfg?.prompts?.find((p) => p.id === cfg.activePromptId)
+  const activePrompt = cfg?.prompts?.find((p) => p.id === activePromptId)
+  const { resident, library } = splitPrompts(cfg?.prompts ?? [], activePromptId, resolveLocale(cfg?.locale ?? 'system', navigator.language))
   const rawModel = cfg ? cfg.activeModelId : store.model
-  const modelText = rawModel + (rawModel && level && level !== 'off' ? ` · ${t(`level.${level}`)}` : '')
+  const modelText = rawModel + (rawModel && level && level !== 'off' ? ` · ${t(`depth.${depthOf(level)}`)}` : '')
   const modelLabel = activePrompt?.name && modelText ? `${activePrompt.name} · ${modelText}` : (activePrompt?.name || modelText)
   const last = store.turns[store.turns.length - 1]
   const keyContext = {
@@ -74,7 +107,9 @@ function PopupCard(): React.JSX.Element {
     busy,
     hasTurns,
     lastAnswer: last?.a ?? '',
-    prompts: cfg?.prompts ?? [],
+    prompts: resident,
+    canPin,
+    isMac,
     fontSize
   }
   const keyContextRef = useRef(keyContext)
@@ -120,6 +155,20 @@ function PopupCard(): React.JSX.Element {
     if (stagedSnippets.length > 0 && !pinned) setPinned(true)
   }, [stagedSnippets.length])
 
+  useEffect(() => {
+    if (images.length > 0) inputRef.current?.focus()
+  }, [images.length])
+
+  useEffect(() => {
+    const sync = (): void => setFocused(document.hasFocus())
+    window.addEventListener('focus', sync)
+    window.addEventListener('blur', sync)
+    return () => {
+      window.removeEventListener('focus', sync)
+      window.removeEventListener('blur', sync)
+    }
+  }, [])
+
   useLayoutEffect(() => {
     if (!store.resumeDraft) {
       setDraft('')
@@ -131,7 +180,6 @@ function PopupCard(): React.JSX.Element {
     setPinned(false)
     setActionError('')
     setCopyNotice(undefined)
-    usePopupStore.getState().clearStagedSnippets?.()
     // An activation with a completed turn is a history continuation.
     if (!store.question || store.completed) inputRef.current?.focus()
   }, [store.activationSeq])
@@ -186,9 +234,14 @@ function PopupCard(): React.JSX.Element {
         else setSwitcherOpen(true)
         return
       }
+      if (keyContextRef.current.isMac && e.metaKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        if (!e.repeat) window.api.popup.takeScreenshot()
+        return
+      }
       const { turns } = usePopupStore.getState()
       const copyThread = e.altKey && !e.shiftKey && (e.metaKey || !e.getModifierState?.('AltGraph')) &&
-        (e.key.toLowerCase() === 'c' || (e.metaKey && e.code === 'KeyC')) && turns.length > 1
+        (e.key.toLowerCase() === 'c' || (e.metaKey && e.code === 'KeyC')) && (turns.length > 1 || Boolean(turns[0]?.a))
       if (e.altKey && !copyThread) return
       if (e.repeat && (copyThread || ['r', 'p', ',', '0'].includes(e.key.toLowerCase()) || /^[1-6]$/.test(e.key) || (e.shiftKey && e.key.toLowerCase() === 'c' && keyContextRef.current.lastAnswer))) {
         e.preventDefault()
@@ -211,9 +264,11 @@ function PopupCard(): React.JSX.Element {
         setActionError('')
         const { lastAnswer, busy } = keyContextRef.current
         try {
-          await window.api.popup.copy(copyThread ? formatConversationAsMarkdown(turns) : lastAnswer)
+          await window.api.popup.copy(copyThread ? conversationMarkdown(turns) : lastAnswer)
           window.clearTimeout(noticeTimer)
-          setCopyNotice(copyThread ? 'popup.conversationCopied' : busy ? 'popup.partialCopied' : 'popup.latestCopied')
+          setCopyNotice(copyThread
+            ? (turns.length > 1 ? 'popup.conversationCopied' : 'popup.markdownCopied')
+            : busy ? 'popup.partialCopied' : 'popup.latestCopied')
           noticeTimer = window.setTimeout(() => setCopyNotice(undefined), 1600)
         } catch (error) {
           setCopyNotice(undefined)
@@ -223,6 +278,7 @@ function PopupCard(): React.JSX.Element {
       }
       if (e.key.toLowerCase() === 'p') {
         e.preventDefault?.()
+        if (!keyContextRef.current.canPin) return
         const next = !keyContextRef.current.pinned
         setPinned(next)
         window.api.popup.setPinned?.(next)
@@ -234,7 +290,7 @@ function PopupCard(): React.JSX.Element {
           e.preventDefault?.()
           setActionError('')
           try {
-            await window.api.popup.quickSwitch({
+            await quickSwitch({
               promptId: target.id,
               requery: keyContextRef.current.hasTurns && !keyContextRef.current.busy
             })
@@ -250,7 +306,7 @@ function PopupCard(): React.JSX.Element {
         const cur = keyContextRef.current.fontSize
         const next = e.key === '0' ? 14 : Math.min(18, Math.max(12, cur + (e.key === '-' ? -1 : 1)))
         try {
-          await window.api.popup.quickSwitch({ popupFontSize: next })
+          await quickSwitch({ popupFontSize: next })
         } catch (error) {
           setActionError(String(error))
         }
@@ -280,12 +336,25 @@ function PopupCard(): React.JSX.Element {
     const current = usePopupStore.getState()
     if (composingRef.current || ['waiting', 'streaming'].includes(current.status)) return
     const composed = composeStagedFollowUp(current.stagedSnippets ?? [], promptText)
-    if (!composed) return
+    const attached = current.images?.length ? current.images : undefined
+    if (!composed && !attached) return
     if (clearDraft) setDraft('')
     current.clearStagedSnippets?.()
-    current.addUserTurn(composed)
-    window.api.popup.send(composed)
+    current.addUserTurn(composed, attached)
+    window.api.popup.send(composed, attached)
     inputRef.current?.focus()
+  }
+
+  const attachPasted = async (files: File[]): Promise<void> => {
+    const seq = usePopupStore.getState().activationSeq
+    for (const file of files) {
+      const image = await readImage(file)
+      const current = usePopupStore.getState()
+      // Decoding outlived this card; do not attach to the next question.
+      if (current.activationSeq !== seq) return
+      if (image) current.addImage(image)
+      else current.setStagedError('IMAGE_INVALID')
+    }
   }
 
   const submit = (): void => {
@@ -317,7 +386,7 @@ function PopupCard(): React.JSX.Element {
                   {activePrompt?.name ? <span>{activePrompt.name}</span> : null}
                   {modelText ? <span>{modelText}</span> : null}
                 </span>
-                <kbd className="head__model-kbd" aria-hidden="true">{switchKeyHint}</kbd>
+                {focused ? <kbd className="head__model-kbd" aria-hidden="true">{switchKeyHint}</kbd> : null}
                 <span className="head__model-caret" aria-hidden="true">▾</span>
               </button>
             ) : (
@@ -326,18 +395,20 @@ function PopupCard(): React.JSX.Element {
             {copyNotice ? <span className="head__notice" role="status"><CheckIcon size={13} />{t(copyNotice)}</span> : null}
           </div>
           <div className="head__actions">
-            <IconButton
-              title={`${pinned ? t('popup.unpin') : (cfg && !cfg.hideOnBlur ? t('popup.pin.alwaysOn') : t('popup.pin'))} (${pinKeyHint})`}
-              active={pinned}
-              pressed={pinned}
-              onClick={() => {
-                const next = !pinned
-                setPinned(next)
-                window.api.popup.setPinned?.(next)
-              }}
-            >
-              <PinIcon size={13} />
-            </IconButton>
+            {canPin ? (
+              <IconButton
+                title={`${pinned ? t('popup.unpin') : t('popup.pin')} (${pinKeyHint})`}
+                active={pinned}
+                pressed={pinned}
+                onClick={() => {
+                  const next = !pinned
+                  setPinned(next)
+                  window.api.popup.setPinned?.(next)
+                }}
+              >
+                <PinIcon size={13} />
+              </IconButton>
+            ) : null}
             <IconButton title={`${t('popup.settings')} (${settingsKeyHint})`} onClick={() => window.api.app?.openSettings?.()}><GearIcon size={13} /></IconButton>
             <IconButton title={t('popup.close')} onClick={() => {
               usePopupStore.getState().clearStagedSnippets?.()
@@ -349,6 +420,9 @@ function PopupCard(): React.JSX.Element {
         {switcherOpen && cfg ? (
           <QuickSwitcher
             cfg={cfg}
+            activePromptId={activePromptId}
+            resident={resident}
+            library={library}
             canRequery={hasTurns && !busy}
             onClose={closeSwitcher}
           />
@@ -380,7 +454,7 @@ function PopupCard(): React.JSX.Element {
           ) : null}
         </div>
 
-        <div className={`composer${hasTurns ? ' composer--conversation' : ''}${draft.length || stagedSnippets.length ? ' composer--draft' : ''}`}>
+        <div className={`composer${hasTurns ? ' composer--conversation' : ''}${draft.length || hasStaged ? ' composer--draft' : ''}`}>
           <div className="composer__tools">
             {showQuickChips ? (
               <div className="quick-chips" role="group" aria-label={t('popup.followup')}>
@@ -398,23 +472,54 @@ function PopupCard(): React.JSX.Element {
                 ))}
               </div>
             ) : <span />}
-            <button
-              type="button"
-              className="composer__grab"
-              title={t('popup.grabSelection.title', { keys: appendKeyHint })}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                setPinned(true)
-                window.api.popup.setPinned?.(true)
-                window.api.popup.appendSelection?.()
-              }}
-            >
-              <span>{t('popup.grabSelection')}</span>
-              {appendKeyHint ? <kbd className="composer__grab-key">{appendKeyHint}</kbd> : null}
-            </button>
+            <div className="composer__attach">
+              {isMac ? (
+                <button
+                  type="button"
+                  className="quick-chip"
+                  title={t('popup.screenshot.title', { keys: screenshotKeyHint })}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => window.api.popup.takeScreenshot()}
+                >
+                  {t('popup.screenshot')}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="composer__grab"
+                title={t('popup.grabSelection.title', { keys: appendKeyHint })}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  setPinned(true)
+                  window.api.popup.setPinned?.(true)
+                  window.api.popup.appendSelection?.()
+                }}
+              >
+                <span>{t('popup.grabSelection')}</span>
+                {appendKeyHint ? <kbd className="composer__grab-key">{appendKeyHint}</kbd> : null}
+              </button>
+            </div>
           </div>
-          {stagedSnippets.length > 0 || stagedErrorText ? (
+          {hasStaged || notice ? (
             <div className="staged-bar">
+              {images.length > 0 ? (
+                <div className="staged-list" role="list">
+                  {images.map((image, idx) => (
+                    <div key={idx} className="staged-image" role="listitem">
+                      <img src={imageUrl(image)} alt={t('popup.imageLabel', { n: idx + 1 })} />
+                      <button
+                        type="button"
+                        className="staged-pill__remove"
+                        aria-label={t('popup.imageRemove', { n: idx + 1 })}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => usePopupStore.getState().removeImage(idx)}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
               {stagedSnippets.length > 0 ? (
                 <div className="staged-list" role="list">
                   {stagedSnippets.map((snippet, idx) => (
@@ -434,7 +539,12 @@ function PopupCard(): React.JSX.Element {
                   ))}
                 </div>
               ) : null}
-              {stagedErrorText ? <div role="alert" className="turn__error staged-error">{stagedErrorText}</div> : null}
+              {notice ? <div role="alert" className="turn__error staged-error">{notice.text}</div> : null}
+              {notice?.action ? (
+                <div className="permission__actions">
+                  <Button size="sm" variant="primary" onClick={notice.action.run}>{notice.action.label}</Button>
+                </div>
+              ) : null}
             </div>
           ) : null}
           <div className="composer__field">
@@ -442,6 +552,12 @@ function PopupCard(): React.JSX.Element {
               aria-label={hasTurns ? t('popup.ask.placeholder') : t('popup.placeholder')}
               placeholder={hasTurns ? t('popup.ask.placeholder') : t('popup.placeholder')}
               onChange={(e) => setDraft(e.target.value)}
+              onPaste={(e) => {
+                const files = pastedImages(e.clipboardData)
+                if (!files.length) return
+                e.preventDefault()
+                void attachPasted(files)
+              }}
               onCompositionStart={() => { composingRef.current = true }}
               onCompositionEnd={() => { composingRef.current = false }}
               onKeyDown={(e) => {
@@ -480,14 +596,14 @@ function PopupCard(): React.JSX.Element {
             )}
           </div>
           {actionError ? <div role="alert" className="turn__error">{actionError}</div> : null}
-          <footer className="composer__hints" hidden={hasTurns && !draft.length && !stagedSnippets.length}>
+          <footer className="composer__hints" hidden={!focused || (hasTurns && !draft.length && !hasStaged)}>
             <span role="status">
               {busy ? (
                 t('popup.draftHint')
               ) : (
                 <>
                   <kbd>↵</kbd> {t('popup.sendHint')}
-                  <span className="hint-secondary"> · <kbd>⇧ ↵</kbd> {t('popup.newline')} · <kbd>{switchKeyHint}</kbd> {t('popup.hint.switch')} · <kbd>{pinKeyHint}</kbd> {t('popup.hint.pin')} · <kbd>{copyKeyHint}</kbd> {t('popup.hint.copy')}</span>
+                  <span className="hint-secondary"> · <kbd>⇧ ↵</kbd> {t('popup.newline')} · <kbd>{switchKeyHint}</kbd> {t('popup.hint.switch')}{canPin ? <> · <kbd>{pinKeyHint}</kbd> {t('popup.hint.pin')}</> : null} · <kbd>{copyKeyHint}</kbd> {t('popup.hint.copy')}</span>
                 </>
               )}
             </span>
@@ -499,12 +615,58 @@ function PopupCard(): React.JSX.Element {
   )
 }
 
+/** Explain why something could not be attached or read, with the one step that fixes it. */
+function stagedNotice(
+  code: string,
+  t: ReturnType<typeof useT>
+): { text: string; action?: { label: string; run: () => void } } | null {
+  switch (code) {
+    case '':
+      return null
+    case 'STAGED_LIMIT_EXCEEDED':
+      return { text: t('popup.stagedLimitExceeded', { max: MAX_STAGED_CHARS }) }
+    case 'EMPTY_SELECTION':
+      return { text: t('popup.emptySelection') }
+    case 'IMAGE_LIMIT':
+      return { text: t('popup.imageLimit', { max: MAX_IMAGES }) }
+    case 'IMAGE_INVALID':
+      return { text: t('popup.imageInvalid') }
+    case 'SCREENSHOT_PERMISSION':
+      return {
+        text: t('err.SCREENSHOT_PERMISSION'),
+        action: { label: t('popup.openScreenRecording'), run: () => window.api.app.openPrivacySettings('screen-recording') }
+      }
+    case 'SCREENSHOT_FAILED':
+      return { text: t('err.SCREENSHOT_FAILED') }
+    case 'capture.accessibility':
+      return {
+        text: t('popup.capture.accessibility'),
+        action: { label: t('interaction.permission.openSettings'), run: () => window.api.app.openAccessibilitySettings() }
+      }
+    case 'capture.automation':
+      return {
+        text: t('popup.capture.automation'),
+        action: { label: t('popup.openAutomation'), run: () => window.api.app.openPrivacySettings('automation') }
+      }
+    case 'capture.timeout':
+      return { text: t('popup.capture.timeout') }
+    default:
+      return { text: t('popup.capture.failed') }
+  }
+}
+
 function QuickSwitcher({
   cfg,
+  activePromptId,
+  resident,
+  library,
   canRequery,
   onClose
 }: {
   cfg: PublicConfig
+  activePromptId: string
+  resident: PromptPreset[]
+  library: PromptPreset[]
   canRequery: boolean
   onClose: () => void
 }): React.JSX.Element {
@@ -525,17 +687,35 @@ function QuickSwitcher({
     return () => { ++switchSeq.current }
   }, [])
   const modelValue = `${cfg.activeProviderId}::${cfg.activeModelId}`
-  const apply = async (patch: Parameters<typeof window.api.popup.quickSwitch>[0], closeAfter = false): Promise<void> => {
+  const apply = async (patch: Parameters<typeof quickSwitch>[0], closeAfter = false): Promise<void> => {
     const seq = ++switchSeq.current
     setSwitchError('')
     try {
-      const next = await window.api.popup.quickSwitch(patch)
+      const next = await quickSwitch(patch)
       if (seq !== switchSeq.current) return
       usePopupStore.getState().setConfig(next)
       if (closeAfter) onClose()
     } catch (error) {
       if (seq === switchSeq.current) setSwitchError(String(error))
     }
+  }
+  const promptChip = (p: PromptPreset): React.JSX.Element => {
+    const descKey = getPromptDescKey(p.id)
+    const desc = descKey ? t(descKey) : undefined
+    const active = p.id === activePromptId
+    return (
+      <button
+        key={p.id}
+        type="button"
+        title={desc}
+        aria-pressed={active}
+        className={`switcher__chip${active ? ' switcher__chip--active' : ''}`}
+        onClick={() => apply({ promptId: p.id, requery: canRequery }, true)}
+      >
+        <span className="switcher__chip-name">{p.name}</span>
+        {desc ? <span className="switcher__chip-desc">{desc}</span> : null}
+      </button>
+    )
   }
 
   return (
@@ -555,24 +735,14 @@ function QuickSwitcher({
           {canRequery ? <span>{t('popup.switcher.instant')}</span> : null}
         </div>
         <div className="switcher__chips" role="group" aria-label={t('popup.switcher.prompt')}>
-          {(cfg.prompts ?? []).map((p) => {
-            const descKey = getPromptDescKey(p.id)
-            const desc = descKey ? t(descKey) : undefined
-            return (
-              <button
-                key={p.id}
-                type="button"
-                title={desc}
-                aria-pressed={p.id === cfg.activePromptId}
-                className={`switcher__chip${p.id === cfg.activePromptId ? ' switcher__chip--active' : ''}`}
-                onClick={() => apply({ promptId: p.id, requery: canRequery }, true)}
-              >
-                <span className="switcher__chip-name">{p.name}</span>
-                {desc ? <span className="switcher__chip-desc">{desc}</span> : null}
-              </button>
-            )
-          })}
+          {resident.map(promptChip)}
         </div>
+        {library.length ? (
+          <details className="switcher__library">
+            <summary className="switcher__label">{t('prompts.library')}</summary>
+            <div className="switcher__chips">{library.map(promptChip)}</div>
+          </details>
+        ) : null}
 
         <div className="switcher__caption">
           <label className="switcher__label" htmlFor="popup-model-select">{t('popup.switcher.model')}</label>
@@ -616,17 +786,20 @@ function QuickSwitcher({
         <div className="switcher__row">
           <span className="switcher__label">{t('popup.switcher.reasoning')}</span>
           <div className="switcher__segments" role="group" aria-label={t('popup.switcher.reasoning')}>
-            {(['off', 'low', 'medium', 'high', 'max'] as ReasoningLevel[]).map((lv) => (
-              <button
-                key={lv}
-                type="button"
-                aria-pressed={lv === cfg.reasoningLevel}
-                className={`switcher__seg${cfg.reasoningLevel === lv ? ' switcher__seg--active' : ''}`}
-                onClick={() => apply({ reasoningLevel: lv })}
-              >
-                {t(`level.${lv}`)}
-              </button>
-            ))}
+            {DEPTHS.map(({ id, level }) => {
+              const active = Boolean(cfg.reasoningLevel) && depthOf(cfg.reasoningLevel) === id
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={active}
+                  className={`switcher__seg${active ? ' switcher__seg--active' : ''}`}
+                  onClick={() => apply({ reasoningLevel: level })}
+                >
+                  {t(`depth.${id}`)}
+                </button>
+              )
+            })}
           </div>
         </div>
         {switchError ? <div role="alert" className="turn__error">{switchError}</div> : null}
@@ -654,7 +827,8 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
 }): React.JSX.Element {
   const t = useT()
   const copyKeyHint = formatShortcutHint('CommandOrControl+Shift+C')
-  const { q, a, reasoning, error, stopped, incomplete, elapsedMs, usage } = turn
+  const { q, images, a, reasoning, error, stopped, incomplete, elapsedMs, usage } = turn
+  const question = questionText(turn)
   const isLast = status !== undefined
   const active = status === 'waiting' || status === 'streaming'
   const [copied, setCopied] = useState<'answer' | 'qa' | 'thread' | null>(null)
@@ -662,6 +836,7 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
   const [sourceExpanded, setSourceExpanded] = useState(false)
   const copyTimer = useRef<number | undefined>(undefined)
   const copySeq = useRef(0)
+  const copyMenu = useRef<HTMLDetailsElement>(null)
   const copy = async (text: string, kind: 'answer' | 'qa' | 'thread'): Promise<void> => {
     const seq = ++copySeq.current
     window.clearTimeout(copyTimer.current)
@@ -671,7 +846,10 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
       await window.api.popup.copy(text)
       if (seq !== copySeq.current) return
       setCopied(kind)
-      copyTimer.current = window.setTimeout(() => setCopied(null), 1600)
+      copyTimer.current = window.setTimeout(() => {
+        setCopied(null)
+        if (copyMenu.current) copyMenu.current.open = false
+      }, 1600)
     } catch (error) {
       if (seq === copySeq.current) setCopyError(String(error))
     }
@@ -708,6 +886,11 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
   }, [a])
   return (
     <section className={`turn${first ? ' turn--first' : ''}`}>
+      {images?.length ? (
+        <div className="turn__images">
+          {images.map((image, i) => <img key={i} src={imageUrl(image)} alt={t('popup.imageLabel', { n: i + 1 })} />)}
+        </div>
+      ) : null}
       {q ? <div className="turn__q">
         <div className="turn__q-meta">
           <span className="turn__q-badge">{first ? t(`popup.source.${source && source !== 'none' ? source : 'manual'}`) : t('popup.followup')}</span>
@@ -754,22 +937,38 @@ const TurnView = memo(function TurnView({ turn, first, source, status, showReaso
             <span>{copied === 'answer' ? t('popup.copied') : t('popup.copy')}</span>
           </button>
         ) : null}
-        {a && q ? (
-          <button
-            className="turn__action"
-            aria-label={t('popup.copyMarkdown')}
-            onClick={() => copy(`**Q:**\n\n${closeOpenFence(q)}\n\n**A:**\n\n${closeOpenFence(a)}`, 'qa')}
-          >
-            {copied === 'qa' ? <CheckIcon size={12} /> : <MessageIcon size={12} />}
-            <span>{copied === 'qa' ? t('popup.markdownCopied') : t('popup.copyMarkdown')}</span>
-          </button>
-        ) : null}
-        {isLast && !first ? (
-          <button className="turn__action turn__action--thread" aria-label={t('popup.copyConversation')}
-            onClick={() => copy(formatConversationAsMarkdown(usePopupStore.getState().turns), 'thread')}>
-            {copied === 'thread' ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
-            <span>{copied === 'thread' ? t('popup.conversationCopied') : t('popup.copyConversation')}</span>
-          </button>
+        {(a && question) || (isLast && !first) ? (
+          <details className="copy-more" ref={copyMenu}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || !event.currentTarget.open) return
+              // Esc closes this menu first; the card stays open.
+              event.preventDefault()
+              event.currentTarget.open = false
+            }}>
+            <summary className="turn__action" aria-label={t('popup.copyMore')} title={t('popup.copyMore')}>⋯</summary>
+            <div className="copy-more__menu">
+              {a && question ? (
+                <button
+                  className="turn__action"
+                  aria-label={t('popup.copyMarkdown')}
+                  onClick={() => copy(`**Q:**\n\n${closeOpenFence(question)}\n\n**A:**\n\n${closeOpenFence(a)}`, 'qa')}
+                >
+                  {copied === 'qa' ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+                  <span>{copied === 'qa' ? t('popup.markdownCopied') : t('popup.copyMarkdown')}</span>
+                </button>
+              ) : null}
+              {isLast && !first ? (
+                <button className="turn__action" aria-label={t('popup.copyConversation')}
+                  onClick={() => copy(conversationMarkdown(usePopupStore.getState().turns), 'thread')}>
+                  {copied === 'thread' ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+                  <span>{copied === 'thread' ? t('popup.conversationCopied') : t('popup.copyConversation')}</span>
+                </button>
+              ) : null}
+            </div>
+          </details>
         ) : null}
         {isLast && !error ? (
           <button className="turn__action" aria-label={t('popup.regenerate')}

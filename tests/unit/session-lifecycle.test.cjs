@@ -121,8 +121,9 @@ test('requery after a failed follow-up uses the latest question with the new sys
   await h.session.submit('Q2')
   h.config.activePromptId = 'p2'
   await h.session.requeryWithCurrentConfig()
+  const { FOLLOW_UP_RULE } = loadSource('src/shared/defaults.ts')
   assert.deepEqual(h.requests.at(-1).messages, [
-    { role: 'system', content: 'SYS2' }, ...firstExchange, { role: 'user', content: 'Q2' }
+    { role: 'system', content: `SYS2\n\n${FOLLOW_UP_RULE}` }, ...firstExchange, { role: 'user', content: 'Q2' }
   ])
   assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'A1' }, { q: 'Q2', a: 'A2' }])
 })
@@ -233,8 +234,9 @@ test('requery after cancelling a streamed follow-up keeps the prior completed tu
   await pending
   h.config.activePromptId = 'p2'
   await h.session.requeryWithCurrentConfig()
+  const { FOLLOW_UP_RULE } = loadSource('src/shared/defaults.ts')
   assert.deepEqual(h.requests.at(-1).messages, [
-    { role: 'system', content: 'SYS2' }, ...firstExchange, { role: 'user', content: 'Q2' }
+    { role: 'system', content: `SYS2\n\n${FOLLOW_UP_RULE}` }, ...firstExchange, { role: 'user', content: 'Q2' }
   ])
   assert.deepEqual(h.writes.at(-1).turns, [{ q: 'Q1', a: 'A1' }, { q: 'Q2', a: 'A2' }])
 })
@@ -450,7 +452,7 @@ test('restoring history whose first question was never saved requeries its actua
   const restored = harness(async (opts) => { opts.onDelta('text', 'replacement'); return {} }, {
     entry: original.writes.at(-1)
   })
-  restored.config.activePromptId = 'p2'
+  restored.session.promptId = 'p2'
   await restored.session.requeryWithCurrentConfig()
   assert.deepEqual(restored.requests[0].messages, [
     { role: 'system', content: 'SYS2' }, { role: 'user', content: 'Q2' }
@@ -510,8 +512,9 @@ test('persisted context retains the actual first-turn template across later prom
   const restored = harness(async (opts) => { opts.onDelta('text', 'A3'); return {} }, { entry, history })
   restored.config.activePromptId = 'p2'
   await restored.session.submit('Q3')
+  const { FOLLOW_UP_RULE } = loadSource('src/shared/defaults.ts')
   assert.deepEqual(restored.requests[0].messages, [
-    { role: 'system', content: 'SYS2' }, ...firstExchange,
+    { role: 'system', content: `SYS2\n\n${FOLLOW_UP_RULE}` }, ...firstExchange,
     { role: 'user', content: 'Q2' }, { role: 'assistant', content: 'A2' }, { role: 'user', content: 'Q3' }
   ])
   assert.equal(new HistoryStore(dir).list().length, 1)

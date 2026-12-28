@@ -497,7 +497,7 @@ test('native popup close releases the session and Escape monitor without hiding 
   assert.deepEqual(calls.sort(), [17, 'dispose', 'unregister'])
 })
 
-test('restoring history refreshes the tray only when the active prompt changes', async () => {
+test('restoring history preserves the global default prompt without mutating tray state', async () => {
   const { AskThisApp } = loadSource('src/main/app.ts', {
     electron: {}, '@shared/i18n': {}, './utils/paths': { rendererEntry() {}, preloadPath() {} }
   })
@@ -512,7 +512,8 @@ test('restoring history refreshes the tray only when the active prompt changes',
   for (const [id, promptId] of ['new', 'new', 'deleted'].entries()) {
     await app.reopenHistoryEntry({ id: String(id), question: 'restore', promptId })
   }
-  assert.deepEqual(refreshed, ['new'])
+  assert.equal(cfg.activePromptId, 'old')
+  assert.deepEqual(refreshed, [])
 })
 
 test('shortcut conflicts keep the working registration and allow retry, and failed writes roll back', () => {

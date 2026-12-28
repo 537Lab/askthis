@@ -26,6 +26,8 @@ export const IPC = {
   PopupSetPinned: 'popup:set-pinned',
   PopupAppendSelection: 'popup:append-selection',
   PopupAppendSnippet: 'popup:append-snippet', // main → renderer
+  PopupScreenshot: 'popup:screenshot',
+  PopupScreenshotResult: 'popup:screenshot-result', // main → renderer
 
   /* app */
   AppOpenSettings: 'app:open-settings',
@@ -35,6 +37,7 @@ export const IPC = {
   AppAccessibilityStatus: 'app:accessibility-status',
   AppPromptAccessibility: 'app:prompt-accessibility',
   AppOpenAccessibilitySettings: 'app:open-accessibility-settings',
+  AppOpenPrivacySettings: 'app:open-privacy-settings',
   AppCheckUpdates: 'app:check-updates',
   AppShortcutStatus: 'app:shortcut-status',
 

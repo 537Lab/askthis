@@ -1,4 +1,4 @@
-import { safeStorage } from 'electron'
+import { app, safeStorage } from 'electron'
 import { join } from 'node:path'
 import { readFileSync, existsSync, unlinkSync } from 'node:fs'
 import type {
@@ -14,11 +14,17 @@ import type {
 import {
   CONFIG_VERSION,
   DEFAULT_APPEND_SHORTCUT,
+  DEFAULT_MAX_TOKENS,
+  DEFAULT_SHORTCUT,
+  MAC_DEFAULT_SHORTCUT,
   BUILTIN_PROMPTS,
   LEGACY_BUILTIN_PROMPT_SYSTEMS_V2,
+  LEGACY_LOOKUP_SYSTEMS_V7,
+  LEGACY_MAX_TOKENS_V7,
   LEGACY_UNSLOP_ZH_SYSTEM_V6,
   createDefaultConfig
 } from '@shared/defaults'
+import { resolveLocale } from '@shared/i18n'
 import {
   ADHD_READ_PROMPT,
   EXAM_TRANSLATE_PROMPT,
@@ -154,6 +160,18 @@ export class ConfigStore {
         return { ...p, system: UNSLOP_ZH_PROMPT.system }
       })
     }
+    // v8 lets the lookup presets write LaTeX and raises the old default output cap.
+    // Edited prompts and any other token limit are user choices and stay as they are.
+    if (typeof raw.version !== 'number' || raw.version < 8) {
+      if (raw.maxTokens === LEGACY_MAX_TOKENS_V7) raw.maxTokens = DEFAULT_MAX_TOKENS
+      if (Array.isArray(raw.prompts)) {
+        raw.prompts = raw.prompts.map((p) => {
+          if (!p || p.builtin === false || !Object.hasOwn(LEGACY_LOOKUP_SYSTEMS_V7, p.id) ||
+              p.system !== LEGACY_LOOKUP_SYSTEMS_V7[p.id]) return p
+          return { ...p, system: BUILTIN_PROMPTS.find((b) => b.id === p.id)!.system }
+        })
+      }
+    }
   }
 
   /**
@@ -195,7 +213,10 @@ export class ConfigStore {
   /** First run: seed with built-in prompts and two ready-to-configure providers. */
   private seed(): AppConfig {
     const cfg = createDefaultConfig()
+    if (process.platform === 'darwin') cfg.shortcut = MAC_DEFAULT_SHORTCUT
     cfg.prompts = [...BUILTIN_PROMPTS]
+    const systemLanguage = app?.getPreferredSystemLanguages?.()[0] ?? 'zh-CN'
+    cfg.activePromptId = resolveLocale('system', systemLanguage) === 'zh-CN' ? 'lookup-zh' : 'lookup-en'
     const deepseek = PROVIDER_PRESETS.find((p) => p.id === 'deepseek')
     const openai = PROVIDER_PRESETS.find((p) => p.id === 'openai')
     cfg.providers = [deepseek, openai].filter(Boolean).map((p) => providerFromPreset(p!))
@@ -393,10 +414,10 @@ export class ConfigStore {
     cfg.windowWidth = clamp(cfg.windowWidth, 320, 720, 480)
     cfg.maxWindowHeight = clamp(cfg.maxWindowHeight, 200, 900, 560)
     cfg.popupFontSize = clamp(cfg.popupFontSize, 12, 18, 14)
-    cfg.maxTokens = clamp(cfg.maxTokens, 64, 32768, 2048)
+    cfg.maxTokens = clamp(cfg.maxTokens, 64, 32768, DEFAULT_MAX_TOKENS)
     cfg.requestTimeoutSec = clamp(cfg.requestTimeoutSec, 5, 600, 60)
     cfg.historyLimit = clamp(cfg.historyLimit, 0, 500, 50)
-    if (typeof cfg.shortcut !== 'string' || cfg.shortcut.trim() === '') cfg.shortcut = 'Alt+Shift+D'
+    if (typeof cfg.shortcut !== 'string' || cfg.shortcut.trim() === '') cfg.shortcut = DEFAULT_SHORTCUT
     if (typeof cfg.appendShortcut !== 'string' || cfg.appendShortcut.trim() === '') cfg.appendShortcut = DEFAULT_APPEND_SHORTCUT
     for (const key of ['launchAtLogin', 'clipboardFallback', 'hideOnBlur', 'showReasoning', 'historyEnabled', 'allowPlaintextSecrets'] as const) {
       if (typeof cfg[key] !== 'boolean') cfg[key] = defaults[key]

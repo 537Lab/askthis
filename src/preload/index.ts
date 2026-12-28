@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC } from '@shared/ipc'
-import type { PopupApi, SettingsApi } from '@shared/api'
+import type { PopupApi, PrivacyPane, SettingsApi } from '@shared/api'
 import type {
   ActivatePayload,
   AppendSnippetPayload,
@@ -9,6 +9,7 @@ import type {
   PlatformInfo,
   PublicConfig,
   QueryEvent,
+  ScreenshotPayload,
   SessionOverrides,
   TestResult
 } from '@shared/types'
@@ -36,7 +37,8 @@ const appCommon = {
   platformInfo: (): Promise<PlatformInfo> => ipcRenderer.invoke(IPC.AppPlatformInfo),
   accessibilityStatus: () => ipcRenderer.invoke(IPC.AppAccessibilityStatus),
   promptAccessibility: (): void => ipcRenderer.send(IPC.AppPromptAccessibility),
-  openAccessibilitySettings: (): void => ipcRenderer.send(IPC.AppOpenAccessibilitySettings)
+  openAccessibilitySettings: (): void => ipcRenderer.send(IPC.AppOpenAccessibilitySettings),
+  openPrivacySettings: (pane: PrivacyPane): void => ipcRenderer.send(IPC.AppOpenPrivacySettings, pane)
 }
 
 /* ------------------------- page-specific surfaces ------------------------- */
@@ -46,8 +48,8 @@ const popupApi: PopupApi = {
   popup: {
     onActivate: (cb) => subscribe<ActivatePayload>(IPC.Activate, cb),
     onQueryEvent: (cb) => subscribe<QueryEvent>(IPC.QueryEvent, cb),
-    send: (text: string) => ipcRenderer.send(IPC.QuerySend, text),
-    followUp: (text: string) => ipcRenderer.send(IPC.QueryFollowUp, text),
+    send: (text, images) => ipcRenderer.send(IPC.QuerySend, text, images),
+    followUp: (text, images) => ipcRenderer.send(IPC.QueryFollowUp, text, images),
     regenerate: () => ipcRenderer.send(IPC.QueryRegenerate),
     stop: () => ipcRenderer.send(IPC.QueryStop),
     copy: (text: string) => ipcRenderer.invoke(IPC.PopupCopy, text),
@@ -56,6 +58,8 @@ const popupApi: PopupApi = {
     setPinned: (pinned: boolean) => ipcRenderer.send(IPC.PopupSetPinned, pinned),
     appendSelection: () => ipcRenderer.send(IPC.PopupAppendSelection),
     onAppendSnippet: (cb) => subscribe<AppendSnippetPayload>(IPC.PopupAppendSnippet, cb),
+    takeScreenshot: () => ipcRenderer.send(IPC.PopupScreenshot),
+    onScreenshot: (cb) => subscribe<ScreenshotPayload>(IPC.PopupScreenshotResult, cb),
     quickSwitch: (patch: SessionOverrides & { popupFontSize?: number; requery?: boolean }): Promise<PublicConfig> =>
       ipcRenderer.invoke(IPC.PopupQuickSwitch, patch)
   },

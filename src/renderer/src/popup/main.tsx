@@ -18,7 +18,12 @@ window.api.popup.onQueryEvent((event) => {
 window.api.popup.onAppendSnippet?.((payload) => {
   const store = usePopupStore.getState()
   if (payload.text.trim()) store.appendStagedSnippet(payload.text)
-  else store.setStagedError('EMPTY_SELECTION')
+  else store.setStagedError(payload.issue ? `capture.${payload.issue}` : 'EMPTY_SELECTION')
+})
+window.api.popup.onScreenshot?.((payload) => {
+  const store = usePopupStore.getState()
+  if ('image' in payload) store.addImage(payload.image)
+  else store.setStagedError(payload.error)
 })
 
 createRoot(document.getElementById('root')!).render(<App />)

@@ -183,8 +183,9 @@ test('QuerySession.fromHistory restores multi-turn context for follow-ups withou
   history.upsertBySession(entry, 20)
   const sess = QuerySession.fromHistory({ store, history, emit: () => {} }, entry)
   await sess.submit('Q2')
+  const { FOLLOW_UP_RULE } = loadSource('src/shared/defaults.ts')
   assert.deepEqual(JSON.parse(JSON.stringify(sentMessages[0])), [
-    { role: 'system', content: 'SYS' },
+    { role: 'system', content: `SYS\n\n${FOLLOW_UP_RULE}` },
     { role: 'user', content: 'Q1' },
     { role: 'assistant', content: 'A1' },
     { role: 'user', content: 'Q2' }
@@ -201,7 +202,7 @@ test('QuerySession.fromHistory restores multi-turn context for follow-ups withou
   assert.equal(history.list()[0].sessionId, entry.sessionId)
   assert.equal(history.list()[0].turns.length, 3)
   assert.deepEqual(JSON.parse(JSON.stringify(sentMessages[1])), [
-    { role: 'system', content: 'SYS' },
+    { role: 'system', content: `SYS\n\n${FOLLOW_UP_RULE}` },
     { role: 'user', content: 'Q1' },
     { role: 'assistant', content: 'A1' },
     { role: 'user', content: 'Q2' },
