@@ -60,6 +60,8 @@ const popupApi: PopupApi = {
     onAppendSnippet: (cb) => subscribe<AppendSnippetPayload>(IPC.PopupAppendSnippet, cb),
     takeScreenshot: () => ipcRenderer.send(IPC.PopupScreenshot),
     onScreenshot: (cb) => subscribe<ScreenshotPayload>(IPC.PopupScreenshotResult, cb),
+    pickImages: () => ipcRenderer.invoke(IPC.PopupPickImages),
+    readClipboardImage: () => ipcRenderer.invoke(IPC.PopupReadClipboardImage),
     quickSwitch: (patch: SessionOverrides & { popupFontSize?: number; requery?: boolean }): Promise<PublicConfig> =>
       ipcRenderer.invoke(IPC.PopupQuickSwitch, patch)
   },

@@ -54,8 +54,14 @@ export async function streamChat(opts: StreamOptions): Promise<StreamResult> {
       : await streamOpenAICompatible(opts, idle)
   } catch (err) {
     const sentImages = opts.messages.some((m) => m.images?.length)
-    if (sentImages && err instanceof AIError && isVisionUnsupported(`${err.message} ${err.detail ?? ''}`)) {
-      throw new AIError(err.message, err.detail, err.status, 'VISION_UNSUPPORTED', false)
+    if (sentImages && err instanceof AIError) {
+      const detail = `${err.message} ${err.detail ?? ''}`
+      if (err.status === 413 || /body_too_large|payload too large|request entity too large/i.test(detail)) {
+        throw new AIError(err.message, err.detail, err.status, 'IMAGE_TOO_LARGE', false)
+      }
+      if (isVisionUnsupported(detail)) {
+        throw new AIError(err.message, err.detail, err.status, 'VISION_UNSUPPORTED', false)
+      }
     }
     throw err
   } finally {

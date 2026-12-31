@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1] - 2026-12-31
+
+### 中文
+
+- **恢复卡片内 5 个原生推理档位**：卡片顶栏与 `⌘K` 快切面板完整恢复「关闭 / 低 / 中 / 高 / 最高」原生档位（移除 `v0.6.0` 的「快 / 标准 / 深入」三档折叠），与设置页和 API 参数严格一致。
+- **修复多处快捷键失效与劫持**：安装精简自定义应用菜单，保留 macOS 文本编辑 `Edit` 角色的同时移除 Electron 默认 `View` 菜单对 `⌘R`（重试）、`⌘+`/`⌘-`/`⌘0`（字号）与 `⌘W`（关闭卡片）的劫持；卡片快捷键补齐物理键位 `e.code` 兜底，`⌘1–6` 覆盖完整预设顺序；macOS 新装与「恢复默认」同步使用无字符冲突的 `⌃⇧D` / `⌃⇧A`，快捷键录制器支持 `Shift + 标点`。
+- **修复图片上传、贴图与截图全链路**：补齐弹窗图片预览（56×56 缩略图）、消息内图片、附件栏与更多复制菜单样式（解决贴图撑爆输入框的问题）；新增「图片」本地文件选择按钮与全卡片拖拽上传；修复 macOS Finder `⌘C`/`⌘V` 复制图片文件被文件名文本覆盖的缺陷，新增原生剪贴板读图与渐进压缩；修复 macOS 交互框选截图先判权限导致有效截图被丢弃或按 Esc 取消误报缺权限的问题；清晰区分 `VISION_UNSUPPORTED` 与 `IMAGE_TOO_LARGE` 报错。
+
+### English
+
+- **Restored all 5 native reasoning levels in the card**: the card header and `⌘K` quick switcher once again expose all five native levels (`Off / Low / Medium / High / Max`) matching Settings and provider parameters directly.
+- **Fixed hijacked and unresponsive shortcuts**: installed a minimal custom Application Menu that preserves macOS Edit roles while removing Electron's default View shortcuts (`⌘R`, `⌘+`/`⌘-`/`⌘0`, `⌘W`) that previously reloaded/zoomed/destroyed the card; hardened in-card shortcuts with `e.code` fallbacks and restored `⌘1–6` across the full prompt order; macOS fresh defaults and Reset now use conflict-free `⌃⇧D` / `⌃⇧A` and the recorder supports `Shift + punctuation`.
+- **Fixed image upload, paste, screenshot & styling**: added missing popup CSS for staged 56×56 image thumbnails, turn images, attach bar and menus (preventing large images from pushing the composer off-screen); added a native Image picker button and full-card drag-and-drop; fixed macOS Finder image copy/paste, added native clipboard image reading and progressive compression; fixed macOS interactive screenshot false permission errors on valid captures or Esc cancel; improved `VISION_UNSUPPORTED` and `IMAGE_TOO_LARGE` error classification.
+
 ## [0.6.0] - 2026-12-28
 
 ### 中文

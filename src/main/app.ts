@@ -1,8 +1,8 @@
-import { app, clipboard, ipcMain, nativeTheme, screen, shell } from 'electron'
+import { app, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, shell } from 'electron'
 import os from 'node:os'
 import { IPC } from '@shared/ipc'
 import { resolveLocale, t, type UiLocale } from '@shared/i18n'
-import { parseImages } from '@shared/images'
+import { MAX_IMAGES, parseImages } from '@shared/images'
 import { splitPrompts } from '@shared/presets'
 import type {
   ActivatePayload,
@@ -18,7 +18,7 @@ import { HistoryStore } from './services/history'
 import { checkLatestRelease } from './services/updater'
 import { QuerySession } from './services/session'
 import { captureText, type CaptureResult } from './services/selection'
-import { captureScreenshot } from './services/screenshot'
+import { captureScreenshot, imageFromClipboard, imageFromFile } from './services/screenshot'
 import {
   getAccessibilityStatus,
   openAccessibilitySettings,
@@ -105,6 +105,7 @@ export class AskThisApp {
   }
 
   start(): void {
+    this.setupApplicationMenu()
     this.setupIpc()
     this.applyTheme()
     this.applyLaunchAtLogin(this.store.get().launchAtLogin)
@@ -354,6 +355,116 @@ export class AskThisApp {
     this.popup.resumeAfterCapture()
     this.focusPopup()
     if (result) this.popup.send(IPC.PopupScreenshotResult, result)
+  }
+
+  /** Open a native image file picker without letting hideOnBlur dismiss the card. */
+  private async pickImages(): Promise<{ images: import('@shared/types').ImageAttachment[]; invalid: boolean }> {
+    if (this.appending || this.opening || this.quitting || !this.popup.isVisible()) {
+      return { images: [], invalid: false }
+    }
+    this.appending = true
+    const generation = this.quickLookGeneration
+    const wasPinned = this.popup.isPinned()
+    this.popup.setPinned(true)
+    this.disableEscapeGuard('file-picker')
+    let filePaths: string[] = []
+    try {
+      const result = await dialog.showOpenDialog({
+        properties: ['openFile', 'multiSelections'],
+        filters: [
+          { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tiff', 'tif', 'heic', 'heif'] }
+        ]
+      })
+      if (!result.canceled) filePaths = result.filePaths.slice(0, MAX_IMAGES)
+    } catch (err) {
+      console.warn('[app] pickImages dialog failed:', err)
+    } finally {
+      this.appending = false
+      if (!this.quitting && generation === this.quickLookGeneration) {
+        this.popup.setPinned(wasPinned)
+        this.focusPopup()
+      }
+    }
+    if (!filePaths.length || this.quitting || generation !== this.quickLookGeneration) {
+      return { images: [], invalid: false }
+    }
+    const images: import('@shared/types').ImageAttachment[] = []
+    let invalid = false
+    for (const filePath of filePaths) {
+      const img = await imageFromFile(filePath)
+      if (img) images.push(img)
+      else invalid = true
+    }
+    return { images, invalid }
+  }
+
+  /**
+   * Custom minimal Application Menu: preserves native macOS Edit shortcuts
+   * (Cmd+C/V/X/A/Z) while removing Electron's default View menu items
+   * (Reload Cmd+R, ZoomIn Cmd+=, ZoomOut Cmd+-, Actual Size Cmd+0) that
+   * otherwise hijack AskThis's own in-card shortcuts.
+   */
+  private setupApplicationMenu(): void {
+    if (typeof Menu?.setApplicationMenu !== 'function') return
+    if (process.platform !== 'darwin') {
+      Menu.setApplicationMenu(null)
+      return
+    }
+    if (typeof Menu?.buildFromTemplate !== 'function') return
+    const loc = this.locale()
+    const template: Electron.MenuItemConstructorOptions[] = [
+      {
+        label: app.name || 'AskThis',
+        submenu: [
+          { role: 'about' },
+          { type: 'separator' },
+          {
+            label: t(loc, 'tray.settings'),
+            accelerator: 'CmdOrCtrl+,',
+            click: () => this.openSettings()
+          },
+          { type: 'separator' },
+          { role: 'services' },
+          { type: 'separator' },
+          { role: 'hide' },
+          { role: 'hideOthers' },
+          { role: 'unhide' },
+          { type: 'separator' },
+          { role: 'quit' }
+        ]
+      },
+      {
+        label: 'Edit',
+        submenu: [
+          { role: 'undo' },
+          { role: 'redo' },
+          { type: 'separator' },
+          { role: 'cut' },
+          { role: 'copy' },
+          { role: 'paste' },
+          { role: 'delete' },
+          { role: 'selectAll' }
+        ]
+      },
+      {
+        label: 'Window',
+        submenu: [
+          { role: 'minimize' },
+          {
+            label: t(loc, 'popup.close'),
+            accelerator: 'CmdOrCtrl+W',
+            click: (_item, focusedWindow) => {
+              if (focusedWindow && focusedWindow === this.popup.browserWindow) {
+                this.closePopup()
+              } else {
+                focusedWindow?.close()
+              }
+            }
+          }
+        ]
+      }
+    ]
+    Menu.setApplicationMenu(Menu.buildFromTemplate(template))
   }
 
   private focusPopup(): void {
@@ -688,6 +799,14 @@ export class AskThisApp {
     ipcMain.on(IPC.PopupScreenshot, (e) => {
       if (!this.guardSender(e, 'popup')) return
       void this.takeScreenshot()
+    })
+    ipcMain.handle(IPC.PopupPickImages, (e) => {
+      if (!this.guardSender(e, 'popup')) return { images: [], invalid: false }
+      return this.pickImages()
+    })
+    ipcMain.handle(IPC.PopupReadClipboardImage, (e) => {
+      if (!this.guardSender(e, 'popup')) return null
+      return imageFromClipboard()
     })
     for (const channel of [IPC.QuerySend, IPC.QueryFollowUp]) {
       ipcMain.on(channel, (e, text: unknown, rawImages: unknown) => {

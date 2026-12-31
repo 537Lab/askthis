@@ -3,7 +3,7 @@ import { localizeError, resolveLocale } from '@shared/i18n'
 import { DEFAULT_APPEND_SHORTCUT } from '@shared/defaults'
 import { MAX_IMAGES, withImagePlaceholders } from '@shared/images'
 import { getPromptDescKey, splitPrompts } from '@shared/presets'
-import { imageUrl, pastedImages, readImage } from './images'
+import { droppedImages, imageUrl, pastedImages, readImage } from './images'
 import { MAX_STAGED_CHARS, composeStagedFollowUp, formatShortcutHint, resolveQuickFollowUpChips } from './staged'
 import { usePopupStore, type PopupStatus, type Turn } from './state'
 import { LocaleProvider, useT, Button, IconButton, Spinner } from '../shared/ui'
@@ -12,16 +12,7 @@ import { closeOpenFence, formatConversationAsMarkdown } from '../shared/history-
 import { Markdown } from '../shared/markdown'
 import type { CaptureSource, PromptPreset, PublicConfig, ReasoningLevel, SessionOverrides } from '@shared/types'
 
-/** The card offers three depths; Settings keeps all five levels. */
-const DEPTHS = [
-  { id: 'fast', level: 'low', covers: ['off', 'low'] },
-  { id: 'standard', level: 'medium', covers: ['medium'] },
-  { id: 'deep', level: 'high', covers: ['high', 'max'] }
-] as const satisfies readonly { id: string; level: ReasoningLevel; covers: readonly ReasoningLevel[] }[]
-
-function depthOf(level: ReasoningLevel): string {
-  return DEPTHS.find((depth) => (depth.covers as readonly ReasoningLevel[]).includes(level))!.id
-}
+const REASONING_LEVELS: readonly ReasoningLevel[] = ['off', 'low', 'medium', 'high', 'max']
 
 /** Saved and copied text shows a placeholder where an image was. */
 function questionText({ q, images }: Turn): string {
@@ -71,6 +62,7 @@ function PopupCard(): React.JSX.Element {
   const [actionError, setActionError] = useState('')
   const [copyNotice, setCopyNotice] = useState<'popup.latestCopied' | 'popup.partialCopied' | 'popup.markdownCopied' | 'popup.conversationCopied'>()
   const [focused, setFocused] = useState(() => (typeof document.hasFocus === 'function' ? document.hasFocus() : true))
+  const [dragging, setDragging] = useState(false)
   const busy = store.status === 'waiting' || store.status === 'streaming'
   const hasTurns = store.turns.length > 0
   const stagedSnippets = store.stagedSnippets ?? []
@@ -98,7 +90,7 @@ function PopupCard(): React.JSX.Element {
   const activePrompt = cfg?.prompts?.find((p) => p.id === activePromptId)
   const { resident, library } = splitPrompts(cfg?.prompts ?? [], activePromptId, resolveLocale(cfg?.locale ?? 'system', navigator.language))
   const rawModel = cfg ? cfg.activeModelId : store.model
-  const modelText = rawModel + (rawModel && level && level !== 'off' ? ` · ${t(`depth.${depthOf(level)}`)}` : '')
+  const modelText = rawModel + (rawModel && level && level !== 'off' ? ` · ${t(`level.${level}`)}` : '')
   const modelLabel = activePrompt?.name && modelText ? `${activePrompt.name} · ${modelText}` : (activePrompt?.name || modelText)
   const last = store.turns[store.turns.length - 1]
   const keyContext = {
@@ -107,7 +99,7 @@ function PopupCard(): React.JSX.Element {
     busy,
     hasTurns,
     lastAnswer: last?.a ?? '',
-    prompts: resident,
+    prompts: [...resident, ...library],
     canPin,
     isMac,
     fontSize
@@ -227,39 +219,51 @@ function PopupCard(): React.JSX.Element {
       }
       const mod = e.metaKey || e.ctrlKey
       if (!mod) return
-      if (!e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k' && usePopupStore.getState().config) {
+      const key = e.key.toLowerCase()
+      const code = e.code ?? ''
+      if (!e.altKey && !e.shiftKey && (key === 'k' || code === 'KeyK') && usePopupStore.getState().config) {
         e.preventDefault()
         if (e.repeat) return
         if (keyContextRef.current.switcherOpen) closeSwitcher()
         else setSwitcherOpen(true)
         return
       }
-      if (keyContextRef.current.isMac && e.metaKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
+      if (keyContextRef.current.isMac && e.metaKey && e.shiftKey && !e.altKey && (key === 's' || code === 'KeyS')) {
         e.preventDefault()
         if (!e.repeat) window.api.popup.takeScreenshot()
         return
       }
       const { turns } = usePopupStore.getState()
       const copyThread = e.altKey && !e.shiftKey && (e.metaKey || !e.getModifierState?.('AltGraph')) &&
-        (e.key.toLowerCase() === 'c' || (e.metaKey && e.code === 'KeyC')) && (turns.length > 1 || Boolean(turns[0]?.a))
+        (key === 'c' || (e.metaKey && code === 'KeyC')) && (turns.length > 1 || Boolean(turns[0]?.a))
       if (e.altKey && !copyThread) return
-      if (e.repeat && (copyThread || ['r', 'p', ',', '0'].includes(e.key.toLowerCase()) || /^[1-6]$/.test(e.key) || (e.shiftKey && e.key.toLowerCase() === 'c' && keyContextRef.current.lastAnswer))) {
+      const isComma = !e.shiftKey && (e.key === ',' || code === 'Comma')
+      const isRegen = !e.shiftKey && (key === 'r' || code === 'KeyR')
+      const isPin = !e.shiftKey && (key === 'p' || code === 'KeyP')
+      const isCopyLatest = e.shiftKey && (key === 'c' || code === 'KeyC') && Boolean(keyContextRef.current.lastAnswer)
+      const digitMatch = !e.shiftKey
+        ? (/^[1-6]$/.test(e.key) ? Number(e.key) : /^Digit([1-6])$/.test(code) ? Number(code.slice(5)) : 0)
+        : 0
+      const isZoomReset = !e.shiftKey && (e.key === '0' || code === 'Digit0' || code === 'Numpad0')
+      const isZoomIn = e.key === '=' || e.key === '+' || code === 'Equal' || code === 'NumpadAdd'
+      const isZoomOut = !e.shiftKey && (e.key === '-' || code === 'Minus' || code === 'NumpadSubtract')
+      if (e.repeat && (copyThread || isRegen || isPin || isComma || isZoomReset || digitMatch > 0 || isCopyLatest)) {
         e.preventDefault()
         return
       }
-      if (e.key === ',') {
+      if (isComma) {
         e.preventDefault?.()
         window.api.app?.openSettings?.()
         return
       }
-      if (e.key.toLowerCase() === 'r') {
+      if (isRegen) {
         e.preventDefault?.()
         if (!keyContextRef.current.busy && keyContextRef.current.hasTurns) {
           window.api.popup.regenerate()
         }
         return
       }
-      if (copyThread || (e.shiftKey && e.key.toLowerCase() === 'c' && keyContextRef.current.lastAnswer)) {
+      if (copyThread || isCopyLatest) {
         e.preventDefault?.()
         setActionError('')
         const { lastAnswer, busy } = keyContextRef.current
@@ -276,7 +280,7 @@ function PopupCard(): React.JSX.Element {
         }
         return
       }
-      if (e.key.toLowerCase() === 'p') {
+      if (isPin) {
         e.preventDefault?.()
         if (!keyContextRef.current.canPin) return
         const next = !keyContextRef.current.pinned
@@ -284,8 +288,8 @@ function PopupCard(): React.JSX.Element {
         window.api.popup.setPinned?.(next)
         return
       }
-      if (/^[1-6]$/.test(e.key)) {
-        const target = keyContextRef.current.prompts[Number(e.key) - 1]
+      if (digitMatch > 0) {
+        const target = keyContextRef.current.prompts[digitMatch - 1]
         if (target) {
           e.preventDefault?.()
           setActionError('')
@@ -300,11 +304,11 @@ function PopupCard(): React.JSX.Element {
         }
         return
       }
-      if (e.key === '=' || e.key === '+' || e.key === '-' || e.key === '0') {
+      if (isZoomIn || isZoomOut || isZoomReset) {
         e.preventDefault?.()
         setActionError('')
         const cur = keyContextRef.current.fontSize
-        const next = e.key === '0' ? 14 : Math.min(18, Math.max(12, cur + (e.key === '-' ? -1 : 1)))
+        const next = isZoomReset ? 14 : Math.min(18, Math.max(12, cur + (isZoomOut ? -1 : 1)))
         try {
           await quickSwitch({ popupFontSize: next })
         } catch (error) {
@@ -345,16 +349,30 @@ function PopupCard(): React.JSX.Element {
     inputRef.current?.focus()
   }
 
-  const attachPasted = async (files: File[]): Promise<void> => {
+  const attachFiles = async (files: File[], allowClipboardFallback = false): Promise<void> => {
     const seq = usePopupStore.getState().activationSeq
+    let triedNativeClipboard = false
     for (const file of files) {
-      const image = await readImage(file)
+      let image = await readImage(file)
+      if (!image && allowClipboardFallback && !triedNativeClipboard && window.api.popup.readClipboardImage) {
+        triedNativeClipboard = true
+        image = await window.api.popup.readClipboardImage().catch(() => null)
+      }
       const current = usePopupStore.getState()
       // Decoding outlived this card; do not attach to the next question.
       if (current.activationSeq !== seq) return
       if (image) current.addImage(image)
       else current.setStagedError('IMAGE_INVALID')
     }
+  }
+
+  const pickImages = async (): Promise<void> => {
+    const seq = usePopupStore.getState().activationSeq
+    const res = await window.api.popup.pickImages?.().catch(() => null)
+    const current = usePopupStore.getState()
+    if (!res || current.activationSeq !== seq) return
+    for (const img of res.images) current.addImage(img)
+    if (res.invalid && !res.images.length) current.setStagedError('IMAGE_INVALID')
   }
 
   const submit = (): void => {
@@ -366,8 +384,34 @@ function PopupCard(): React.JSX.Element {
   }
 
   return (
-    <div className={`popup-shell${hasTurns ? '' : ' popup-shell--empty'}`} ref={shellRef} style={{ maxHeight: maxH }} data-status={store.status}>
-      <div className="popup-card" style={{ '--popup-font-size': `${fontSize}px` } as React.CSSProperties}>
+    <div
+      className={`popup-shell${hasTurns ? '' : ' popup-shell--empty'}`}
+      ref={shellRef}
+      style={{ maxHeight: maxH }}
+      data-status={store.status}
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault()
+          if (!dragging) setDragging(true)
+        }
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setDragging(false)
+        }
+      }}
+      onDrop={(e) => {
+        setDragging(false)
+        const files = droppedImages(e.dataTransfer)
+        if (!files.length) return
+        e.preventDefault()
+        void attachFiles(files)
+      }}
+    >
+      <div
+        className={`popup-card${dragging ? ' popup-card--dragging' : ''}`}
+        style={{ '--popup-font-size': `${fontSize}px` } as React.CSSProperties}
+      >
         <header className="head">
           <div className="head__drag">
             <span className="head__logo"><LogoIcon size={16} /></span>
@@ -473,10 +517,19 @@ function PopupCard(): React.JSX.Element {
               </div>
             ) : <span />}
             <div className="composer__attach">
+              <button
+                type="button"
+                className="composer__attach-btn"
+                title={t('popup.uploadImage.title')}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => void pickImages()}
+              >
+                {t('popup.uploadImage')}
+              </button>
               {isMac ? (
                 <button
                   type="button"
-                  className="quick-chip"
+                  className="composer__attach-btn"
                   title={t('popup.screenshot.title', { keys: screenshotKeyHint })}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => window.api.popup.takeScreenshot()}
@@ -554,9 +607,19 @@ function PopupCard(): React.JSX.Element {
               onChange={(e) => setDraft(e.target.value)}
               onPaste={(e) => {
                 const files = pastedImages(e.clipboardData)
-                if (!files.length) return
-                e.preventDefault()
-                void attachPasted(files)
+                if (files.length) {
+                  e.preventDefault()
+                  void attachFiles(files, true)
+                  return
+                }
+                const plain = (e.clipboardData?.getData?.('text/plain') ?? '').trim()
+                if (!plain && window.api.popup.readClipboardImage) {
+                  const seq = usePopupStore.getState().activationSeq
+                  void window.api.popup.readClipboardImage().then((img) => {
+                    const current = usePopupStore.getState()
+                    if (img && current.activationSeq === seq) current.addImage(img)
+                  }).catch(() => {})
+                }
               }}
               onCompositionStart={() => { composingRef.current = true }}
               onCompositionEnd={() => { composingRef.current = false }}
@@ -786,17 +849,17 @@ function QuickSwitcher({
         <div className="switcher__row">
           <span className="switcher__label">{t('popup.switcher.reasoning')}</span>
           <div className="switcher__segments" role="group" aria-label={t('popup.switcher.reasoning')}>
-            {DEPTHS.map(({ id, level }) => {
-              const active = Boolean(cfg.reasoningLevel) && depthOf(cfg.reasoningLevel) === id
+            {REASONING_LEVELS.map((lv) => {
+              const active = cfg.reasoningLevel === lv
               return (
                 <button
-                  key={id}
+                  key={lv}
                   type="button"
                   aria-pressed={active}
                   className={`switcher__seg${active ? ' switcher__seg--active' : ''}`}
-                  onClick={() => apply({ reasoningLevel: level })}
+                  onClick={() => apply({ reasoningLevel: lv })}
                 >
-                  {t(`depth.${id}`)}
+                  {t(`level.${lv}`)}
                 </button>
               )
             })}

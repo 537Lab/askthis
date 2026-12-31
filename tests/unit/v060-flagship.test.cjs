@@ -76,3 +76,146 @@ test('v0.6.0: QuerySession.isAbout recognizes identical captured text to focus c
   assert.equal(sess.isAbout('Same selection'), true)
   assert.equal(sess.isAbout('Different text'), false)
 })
+
+test('v0.6.1: QuickSwitcher keeps all 5 native reasoning levels and header shows native level', () => {
+  const React = require('react')
+  const { BUILTIN_PROMPTS } = loadSource('src/shared/defaults.ts')
+  const state = {
+    config: {
+      activeProviderId: 'p1',
+      activeModelId: 'm1',
+      activePromptId: 'lookup-zh',
+      reasoningLevel: 'max',
+      prompts: BUILTIN_PROMPTS,
+      providers: [{ id: 'p1', name: 'P1', models: [{ id: 'm1' }] }]
+    },
+    model: 'm1',
+    turns: [],
+    status: 'idle',
+    activationSeq: 1,
+    setConfig(next) { state.config = next }
+  }
+  const usePopupStore = (sel) => (sel ? sel(state) : state)
+  usePopupStore.getState = () => state
+  const empty = () => null
+  let cursor = 0
+  const cells = []
+  const { App } = loadSource('src/renderer/src/popup/App.tsx', {
+    react: {
+      ...React,
+      useCallback: (fn) => fn,
+      useEffect: () => {},
+      useLayoutEffect: () => {},
+      useRef: (v) => ({ current: v }),
+      useState: (init) => {
+        const i = cursor++
+        if (!(i in cells)) cells[i] = typeof init === 'function' ? init() : init
+        return [cells[i], (v) => { cells[i] = typeof v === 'function' ? v(cells[i]) : v }]
+      }
+    },
+    './state': { usePopupStore },
+    '../shared/ui': { useT: () => (k) => k, LocaleProvider: empty, Button: empty, IconButton: empty, Spinner: empty },
+    '../shared/icons': { CloseIcon: empty, CopyIcon: empty, CheckIcon: empty, StopIcon: empty, LockIcon: empty, LogoIcon: empty, GearIcon: empty, RefreshIcon: empty, PinIcon: empty },
+    '../shared/markdown': { Markdown: empty }
+  }, {
+    document: {},
+    navigator: { language: 'zh-CN', platform: 'MacIntel' },
+    window: {
+      getSelection: () => null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      api: { config: { get: async () => state.config, onChanged: () => () => {} }, popup: { quickSwitch: async () => state.config }, app: {} }
+    }
+  })
+  const find = (el, pred) => {
+    if (!el || typeof el !== 'object') return null
+    if (pred(el)) return el
+    for (const c of [el.props?.children].flat(Infinity)) {
+      const hit = find(c, pred)
+      if (hit) return hit
+    }
+    return null
+  }
+  const card = App().props.children.type
+  cursor = 0
+  let tree = card()
+  const modelBtn = find(tree, (el) => el.props?.['aria-expanded'] === false)
+  assert.ok(modelBtn.props.title.includes('level.max'), 'header must show native level.max')
+  modelBtn.props.onClick()
+  cursor = 0
+  tree = card()
+  const swEl = find(tree, (el) => el.type?.name === 'QuickSwitcher')
+  const swTree = swEl.type(swEl.props)
+  const segs = []
+  const walk = (el) => {
+    if (!el || typeof el !== 'object') return
+    if (el.type === 'button' && el.props?.className?.includes('switcher__seg')) segs.push(el)
+    for (const c of [el.props?.children].flat(Infinity)) walk(c)
+  }
+  walk(swTree)
+  assert.deepEqual(segs.map((s) => s.props.children), ['level.off', 'level.low', 'level.medium', 'level.high', 'level.max'])
+  assert.equal(segs[4].props['aria-pressed'], true)
+})
+
+test('v0.6.1: pastedImages supports Finder image copy while keeping Office text-over-image priority', () => {
+  const { pastedImages, droppedImages } = loadSource('src/renderer/src/popup/images.ts')
+  const imgFile = { name: 'formula.png', type: 'image/png' }
+  // Finder copies image file + sets text/plain to the filename
+  assert.deepEqual(Array.from(pastedImages({ files: [imgFile], getData: () => 'formula.png' })), [imgFile])
+  // Office / Excel copies text + sets a generic image preview
+  assert.deepEqual(Array.from(pastedImages({ files: [{ name: 'image.png', type: 'image/png' }], getData: () => 'Row1\tRow2' })), [])
+  // Clipboard items fallback when files is empty
+  assert.deepEqual(
+    Array.from(pastedImages({ files: [], items: [{ kind: 'file', getAsFile: () => imgFile }], getData: () => '' })),
+    [imgFile]
+  )
+  // Drag and drop extracts image files by MIME or extension
+  const heicFile = { name: 'IMG_001.HEIC', type: '' }
+  assert.deepEqual(Array.from(droppedImages({ files: [imgFile, heicFile, { name: 'notes.txt', type: 'text/plain' }] })), [imgFile, heicFile])
+})
+
+test('v0.6.1: macOS application menu keeps Edit roles without hijacking Cmd+R / Cmd+= / Cmd+- / Cmd+0', () => {
+  let installed = null
+  const { AskThisApp } = loadSource('src/main/app.ts', {
+    electron: {
+      app: { name: 'AskThis', getLocale: () => 'zh-CN' },
+      Menu: {
+        buildFromTemplate: (tpl) => tpl,
+        setApplicationMenu: (menu) => { installed = menu }
+      }
+    },
+    './windows/popup': {}, './windows/settings': {}, './tray': {}, './ai/client': {},
+    './services/permissions': {}, './services/selection': {}, './services/session': {},
+    './services/shortcuts': {}, './services/screenshot': {}, './utils/paths': {}
+  }, { process: { platform: 'darwin' } })
+  const app = Object.create(AskThisApp.prototype)
+  app.store = { get: () => ({ locale: 'zh-CN' }) }
+  app.popup = { browserWindow: null }
+  app.setupApplicationMenu()
+  assert.ok(Array.isArray(installed))
+  const roles = installed.flatMap((m) => (m.submenu || []).map((i) => i.role)).filter(Boolean)
+  for (const required of ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll']) {
+    assert.ok(roles.includes(required), `Edit role ${required} must remain`)
+  }
+  for (const forbidden of ['reload', 'forceReload', 'zoomIn', 'zoomOut', 'resetZoom']) {
+    assert.equal(roles.includes(forbidden), false, `Default role ${forbidden} must not hijack popup shortcuts`)
+  }
+})
+
+test('v0.6.1: popup styles define image preview, turn images, attach bar, and copy-more menu', () => {
+  const css = fs.readFileSync(path.join(__dirname, '../../src/renderer/src/popup/styles.css'), 'utf8')
+  for (const sel of ['.staged-image', '.staged-image img', '.turn__images', '.turn__images img', '.composer__attach', '.copy-more__menu', '.switcher__library']) {
+    assert.ok(css.includes(sel), `styles.css must define ${sel}`)
+  }
+})
+
+test('v0.6.1: Shift+punctuation records valid accelerators and image payload errors classify cleanly', () => {
+  const { buildAccelerator } = loadSource('src/renderer/src/settings/sections/Interaction.tsx', {
+    '../../shared/ui': {}, '../store': {}
+  })
+  assert.equal(buildAccelerator({ ctrlKey: true, shiftKey: true, key: '_', code: 'Minus' }, true), 'Control+Shift+Minus')
+  assert.equal(buildAccelerator({ metaKey: true, shiftKey: true, key: '>', code: 'Period' }, true), 'CommandOrControl+Shift+Period')
+
+  const { isVisionUnsupported } = loadSource('src/main/ai/errors.ts')
+  assert.equal(isVisionUnsupported('invalid_messages'), true)
+})

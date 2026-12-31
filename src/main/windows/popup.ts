@@ -60,7 +60,7 @@ export class PopupWindow {
       acceptFirstMouse: true, // first click interacts instead of just focusing
       // macOS: NSPanel — the only window type that reliably joins fullscreen
       // Spaces (Raycast/Alfred-class tools all use panels for this).
-      ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
+      ...(process.platform === 'darwin' ? { type: 'panel' as const } : { autoHideMenuBar: true }),
       webPreferences: {
         preload,
         sandbox: true,

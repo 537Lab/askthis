@@ -16,6 +16,7 @@ import {
   DEFAULT_APPEND_SHORTCUT,
   DEFAULT_MAX_TOKENS,
   DEFAULT_SHORTCUT,
+  MAC_DEFAULT_APPEND_SHORTCUT,
   MAC_DEFAULT_SHORTCUT,
   BUILTIN_PROMPTS,
   LEGACY_BUILTIN_PROMPT_SYSTEMS_V2,
@@ -213,7 +214,10 @@ export class ConfigStore {
   /** First run: seed with built-in prompts and two ready-to-configure providers. */
   private seed(): AppConfig {
     const cfg = createDefaultConfig()
-    if (process.platform === 'darwin') cfg.shortcut = MAC_DEFAULT_SHORTCUT
+    if (process.platform === 'darwin') {
+      cfg.shortcut = MAC_DEFAULT_SHORTCUT
+      cfg.appendShortcut = MAC_DEFAULT_APPEND_SHORTCUT
+    }
     cfg.prompts = [...BUILTIN_PROMPTS]
     const systemLanguage = app?.getPreferredSystemLanguages?.()[0] ?? 'zh-CN'
     cfg.activePromptId = resolveLocale('system', systemLanguage) === 'zh-CN' ? 'lookup-zh' : 'lookup-en'

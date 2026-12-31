@@ -28,6 +28,8 @@ export const IPC = {
   PopupAppendSnippet: 'popup:append-snippet', // main → renderer
   PopupScreenshot: 'popup:screenshot',
   PopupScreenshotResult: 'popup:screenshot-result', // main → renderer
+  PopupPickImages: 'popup:pick-images',
+  PopupReadClipboardImage: 'popup:read-clipboard-image',
 
   /* app */
   AppOpenSettings: 'app:open-settings',

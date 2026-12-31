@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { AccessibilityStatus } from '@shared/types'
-import { DEFAULT_APPEND_SHORTCUT, DEFAULT_SHORTCUT } from '@shared/defaults'
+import { DEFAULT_APPEND_SHORTCUT, DEFAULT_SHORTCUT, MAC_DEFAULT_APPEND_SHORTCUT, MAC_DEFAULT_SHORTCUT } from '@shared/defaults'
 import { formatShortcutHint } from '../../popup/staged'
 import { useT, Section, Row, Button, Kbd } from '../../shared/ui'
 import { useSettingsStore } from '../store'
@@ -31,8 +31,10 @@ export function InteractionSection(): React.JSX.Element {
   const [conflict, setConflict] = useState(false)
   const [appendConflict, setAppendConflict] = useState(false)
   const [accStatus, setAccStatus] = useState<AccessibilityStatus | null>(null)
-  const currentAppend = config.appendShortcut || DEFAULT_APPEND_SHORTCUT
   const isMac = typeof navigator !== 'undefined' && (navigator.platform ?? '').toLowerCase().includes('mac')
+  const defaultPrimary = isMac ? MAC_DEFAULT_SHORTCUT : DEFAULT_SHORTCUT
+  const defaultAppend = isMac ? MAC_DEFAULT_APPEND_SHORTCUT : DEFAULT_APPEND_SHORTCUT
+  const currentAppend = config.appendShortcut || defaultAppend
   const showPrimaryMacWarn = isMacOptionShiftLetter(config.shortcut, isMac)
   const showAppendMacWarn = isMacOptionShiftLetter(currentAppend, isMac)
   const primaryRecommended = currentAppend === RECOMMENDED_PRIMARY_MAC ? RECOMMENDED_PRIMARY_MAC_ALT : RECOMMENDED_PRIMARY_MAC
@@ -142,12 +144,12 @@ export function InteractionSection(): React.JSX.Element {
                 {t('shortcut.change')}
               </Button>
             )}
-            {config.shortcut !== DEFAULT_SHORTCUT ? (
+            {config.shortcut !== defaultPrimary ? (
               <Button
                 size="sm"
                 onClick={() => {
                   setInvalidKey(false)
-                  saveShortcut(DEFAULT_SHORTCUT)
+                  saveShortcut(defaultPrimary)
                 }}
               >
                 {t('shortcut.reset')}
@@ -213,12 +215,12 @@ export function InteractionSection(): React.JSX.Element {
                 {t('shortcut.change')}
               </Button>
             )}
-            {currentAppend !== DEFAULT_APPEND_SHORTCUT ? (
+            {currentAppend !== defaultAppend ? (
               <Button
                 size="sm"
                 onClick={() => {
                   setInvalidKey(false)
-                  saveAppendShortcut(DEFAULT_APPEND_SHORTCUT)
+                  saveAppendShortcut(defaultAppend)
                 }}
               >
                 {t('shortcut.reset')}
@@ -335,7 +337,22 @@ function keyName(e: KeyboardEvent): string | null {
       '=': 'Equal',
       '`': 'Backquote'
     }
-    return punct[k] ?? null
+    if (punct[k]) return punct[k]
+    // Shift+punctuation produces shifted symbols like `_` or `>` — map back via physical code.
+    const shiftedCodePunct: Record<string, string> = {
+      Comma: 'Comma',
+      Period: 'Period',
+      Slash: 'Slash',
+      Semicolon: 'Semicolon',
+      Quote: 'Quote',
+      BracketLeft: 'BracketLeft',
+      BracketRight: 'BracketRight',
+      Backslash: 'Backslash',
+      Minus: 'Minus',
+      Equal: 'Equal',
+      Backquote: 'Backquote'
+    }
+    return shiftedCodePunct[e.code] ?? null
   }
   const named: Record<string, string> = {
     ArrowUp: 'Up',

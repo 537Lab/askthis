@@ -46,6 +46,10 @@ export interface PopupApi {
     /** macOS only: hide the card, select an area, and attach the result. */
     takeScreenshot(): void
     onScreenshot(cb: (payload: ScreenshotPayload) => void): () => void
+    /** Open a native file picker for images while keeping the card alive. */
+    pickImages(): Promise<{ images: ImageAttachment[]; invalid: boolean }>
+    /** Read a native OS clipboard image (handles macOS TIFF/HEIC/PNG). */
+    readClipboardImage(): Promise<ImageAttachment | null>
     quickSwitch(patch: SessionOverrides & { popupFontSize?: number; requery?: boolean }): Promise<PublicConfig>
   }
   app: {

@@ -17,14 +17,14 @@ In the default automatic mode, no selection means waiting for your input — **n
 
 Bring your own API key and choose your AI service, or run local models through Ollama / LM Studio for free. AskThis is source-available (MITNC-1.0), requires no account, uses no third-party relay, and includes zero telemetry. Keys live in your OS keychain. **No free cloud credits or built-in ChatGPT / Codex subscription sign-in are included.** Cloud API usage is billed separately by your provider; a web-chat subscription is not API credit.
 
-## v0.6.0 · 60-Second Onboarding, Honest Follow-Ups & Vision Screenshot/Paste Q&A
+## v0.6.1 · Shortcut, Image Upload & Native 5-Level Fixes + Vision Q&A
 
-> This page covers **v0.6.0**. Visit [Releases](https://github.com/537Lab/askthis/releases/latest) to download packages for macOS, Windows, and Linux. [Full Changelog](CHANGELOG.md)
+> This page covers **v0.6.1**. Visit [Releases](https://github.com/537Lab/askthis/releases/latest) to download packages for macOS, Windows, and Linux. [Full Changelog](CHANGELOG.md)
 
-- **Paste Images + macOS Interactive Box Screenshot Q&A**: paste clipboard images directly (`⌘V` / `Ctrl+V`) or click the screenshot action / press `⌘⇧S` (macOS) to capture a screen region (paper formulas, charts, scanned PDFs) and ask multi-turn questions using vision-capable models. `history.json` stores only lightweight `[image]` placeholders—never huge base64 blobs.
+- **Paste/Upload/Drag Images + macOS Interactive Box Screenshot Q&A**: paste clipboard images (`⌘V` / `Ctrl+V`), pick local images via the Image button or drag-and-drop them onto the card, or click Screenshot / press `⌘⇧S` (macOS) to capture a screen region (paper formulas, charts, scanned PDFs) and ask multi-turn questions using vision-capable models. `history.json` stores only lightweight `[image]` placeholders—never huge base64 blobs.
 - **60-Second First Success**: saving an API key automatically activates that provider when the active service isn't ready; Settings opens with a concise 3-step quick-start card including a live practice sentence; default prompt matches OS locale; fresh macOS installs default to conflict-free `⌃⇧D`; distinguishes truly empty selections from missing macOS Automation/Accessibility permissions.
 - **Follow-Ups That Obey & Smarter Defaults**: follow-up turns lift first-turn format limits so one-click chips like "Compare table" or "Explain edits" actually work; tightened code heuristics prevent normal English sentences containing `let`/`class` from triggering code chips; streaming requests use an idle timeout rather than cutting off long answers at 60s; default output cap raised to `4096` tokens; lookup prompts render standard LaTeX math locally.
-- **Cleaner Interface**: pressing the primary shortcut on an unchanged selection focuses the open card instead of wiping staged snippets; `⌘⌥C` / `Ctrl+Alt+C` copies full Markdown on both single- and multi-turn cards; pin button appears only when hide-on-blur is enabled; 5 core presets stay resident while the rest live cleanly in the preset library; card reasoning depth simplifies to Fast / Standard / Deep.
+- **Cleaner Interface**: pressing the primary shortcut on an unchanged selection focuses the open card instead of wiping staged snippets; `⌘⌥C` / `Ctrl+Alt+C` copies full Markdown on both single- and multi-turn cards; pin button appears only when hide-on-blur is enabled; 5 core presets stay resident while the rest live cleanly in the preset library; the card keeps all five native reasoning levels (Off / Low / Medium / High / Max).
 
 <details>
 <summary>See pure-light captures: multi-snippet math, ⌘K quick switcher & code explanation (compiled renderer demo)</summary>
@@ -68,14 +68,14 @@ Every tool shines at a different job—pick the one that fits your daily workflo
 
 ## Download & install
 
-Open **[Releases](https://github.com/537Lab/askthis/releases/latest)**, expand **Assets**, and choose your package for `v0.6.0` — not Source code.
+Open **[Releases](https://github.com/537Lab/askthis/releases/latest)**, expand **Assets**, and choose your package for `v0.6.1` — not Source code.
 
 | Platform | Which file? | Verification scope |
 | --- | --- | --- |
-| macOS · Apple silicon | `AskThis-0.6.0-arm64.dmg` | macOS is the primary hardware-verified platform; this does not imply coverage of every chip or OS version |
-| macOS · Intel | `AskThis-0.6.0-x64.dmg` | Same scope; choose the package matching your chip |
-| Windows | `AskThis-0.6.0-setup-x64.exe` / `setup-arm64.exe` / `portable-x64.exe` | CI smoke-tested; earlier releases were hardware-checked, **v0.6.0 interactions await hardware re-verification** |
-| Linux | `AskThis-0.6.0-x64.AppImage` / `.deb` | CI smoke-tested; **not yet verified on real hardware** |
+| macOS · Apple silicon | `AskThis-0.6.1-arm64.dmg` | macOS is the primary hardware-verified platform; this does not imply coverage of every chip or OS version |
+| macOS · Intel | `AskThis-0.6.1-x64.dmg` | Same scope; choose the package matching your chip |
+| Windows | `AskThis-0.6.1-setup-x64.exe` / `setup-arm64.exe` / `portable-x64.exe` | CI smoke-tested; earlier releases were hardware-checked, **v0.6.1 interactions await hardware re-verification** |
+| Linux | `AskThis-0.6.1-x64.AppImage` / `.deb` | CI smoke-tested; **not yet verified on real hardware** |
 
 > ### First Open (unsigned open-source builds · 2 quick steps)
 >

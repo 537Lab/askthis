@@ -7,6 +7,8 @@ export const DEFAULT_SHORTCUT = 'Alt+Shift+D'
 /** Fresh macOS installs. Option+Shift+letter types a symbol when registration fails. */
 export const MAC_DEFAULT_SHORTCUT = 'Control+Shift+D'
 export const DEFAULT_APPEND_SHORTCUT = 'Alt+Shift+A'
+/** Fresh macOS installs. Avoids Option+Shift+A typing Å when unregistered. */
+export const MAC_DEFAULT_APPEND_SHORTCUT = 'Control+Shift+A'
 
 export const DEFAULT_MAX_TOKENS = 4096
 /** Default before v8, raised once for configs that never changed it. */
